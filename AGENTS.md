@@ -57,7 +57,7 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 - Test playback behavior and subtitle rendering with representative real media files on the Xiaomi Pad 7 before calling a feature complete.
 - The `Pixel_Tablet` Android 16 AVD successfully played the 1080p H.264 MKV sample with embedded subtitles using `c2.goldfish.h264.decoder`. Its 10-bit HEVC playback failed in `c2.goldfish.hevc.decoder`; treat this as an emulator limitation and do not use it to assess the Xiaomi Pad 7.
 - The physical Xiaomi Pad 7 (model `2410CRP4CG`, Android 16) successfully played the 1080p H.264 sample through `c2.qti.avc.decoder` and the 720p HEVC Main 10 sample through `c2.qti.hevc.decoder`, with zero dropped video frames during each five-second sampled interval.
-- On the physical Pad 7, the player-control overlay displayed correctly, the track sheet listed the embedded audio/subtitle choices, and right-side double tap advanced playback. Hold-to-play at 2× and timeline scrubbing remain to be manually verified.
+- On the physical Pad 7, the player-control overlay displayed correctly, the track sheet listed the embedded audio/subtitle choices, and a right-side double tap advanced playback while the overlay remained visible. Hold-to-play at 2× and timeline scrubbing remain to be manually verified.
 - Put local playback samples in the ignored `test-media/` directory. Do not commit media files, subtitles, screenshots containing personal information, or codec-test artifacts.
 
 ## Pending

@@ -36,4 +36,4 @@ Physical Xiaomi Pad 7 validation on Android 16 succeeded for the current playbac
 - 1080p H.264/AVC MKV used `c2.qti.avc.decoder` and rendered 110 frames over the sampled five-second interval with zero drops.
 - 720p 10-bit HEVC Main 10 MKV used `c2.qti.hevc.decoder` and rendered 108 frames over the sampled five-second interval with zero drops.
 
-The same physical device was used to open the player-control overlay, list embedded audio and subtitle tracks, and verify right-side double-tap seeking. Hold-to-play at 2× and timeline scrubbing are implemented but remain in the manual verification queue.
+The same physical device was used to open the player-control overlay, list embedded audio and subtitle tracks, and verify right-side double-tap seeking while the overlay remained visible. Hold-to-play at 2× and timeline scrubbing are implemented but remain in the manual verification queue.

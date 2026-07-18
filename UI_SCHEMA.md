@@ -14,7 +14,7 @@ This document covers the current Android player interaction model. It does not c
 - A control overlay appears on entry and after a single tap. It hides automatically while playing.
 - The overlay has one central **Play** or **Pause** action, a concise filename, a timeline, elapsed/duration labels, and one **Tracks** entry point.
 - Timeline dragging changes the visual position immediately but seeks only on release, using closest-sync seeking to avoid repeated expensive decoder seeks.
-- Double-tap the left or right half of the video to seek backward or forward five seconds.
+- Double-tap the unobstructed left or right video region to seek backward or forward five seconds. These gesture regions remain active while controls are shown; the central action, track button, and timeline retain touch priority.
 - Hold while playing to temporarily use 2× playback; release restores normal speed.
 - A concise playback error appears in the control area when the selected file cannot decode.
 

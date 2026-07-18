@@ -123,33 +123,37 @@ fun PlayerScreen(
             },
             update = { it.player = player },
         )
-        if (!controlsVisible) {
-            Box(
+        if (controlsVisible) {
+            Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(player) {
-                        detectTapGestures(
-                            onTap = { controlsVisible = true },
-                            onDoubleTap = { tapPosition ->
-                                val direction = if (tapPosition.x < size.width / 2) -SEEK_INTERVAL_MS else SEEK_INTERVAL_MS
-                                player.seekBy(direction)
-                                controlsVisible = true
-                            },
-                            onLongPress = {
-                                if (player.isPlaying) {
-                                    player.setPlaybackSpeed(2f)
-                                    isSpeedBoostActive = true
-                                }
-                            },
-                            onPress = {
-                                tryAwaitRelease()
-                                if (isSpeedBoostActive) {
-                                    player.setPlaybackSpeed(1f)
-                                    isSpeedBoostActive = false
-                                }
-                            },
-                        )
-                    },
+                    .padding(top = 176.dp, bottom = 224.dp),
+            ) {
+                PlayerGestureTarget(
+                    modifier = Modifier.weight(0.42f).fillMaxSize(),
+                    player = player,
+                    seekOffsetMs = -SEEK_INTERVAL_MS,
+                    onTap = { controlsVisible = false },
+                    onInteraction = { controlsVisible = true },
+                    onSpeedBoostChanged = { isSpeedBoostActive = it },
+                )
+                Spacer(modifier = Modifier.weight(0.16f))
+                PlayerGestureTarget(
+                    modifier = Modifier.weight(0.42f).fillMaxSize(),
+                    player = player,
+                    seekOffsetMs = SEEK_INTERVAL_MS,
+                    onTap = { controlsVisible = false },
+                    onInteraction = { controlsVisible = true },
+                    onSpeedBoostChanged = { isSpeedBoostActive = it },
+                )
+            }
+        } else {
+            PlayerGestureTarget(
+                modifier = Modifier.fillMaxSize(),
+                player = player,
+                onTap = { controlsVisible = true },
+                onInteraction = { controlsVisible = true },
+                onSpeedBoostChanged = { isSpeedBoostActive = it },
             )
         }
         if (controlsVisible) {
@@ -192,6 +196,41 @@ fun PlayerScreen(
             onDismiss = { isTrackSheetVisible = false },
         )
     }
+}
+
+@Composable
+private fun PlayerGestureTarget(
+    modifier: Modifier,
+    player: ExoPlayer,
+    seekOffsetMs: Long? = null,
+    onTap: () -> Unit,
+    onInteraction: () -> Unit,
+    onSpeedBoostChanged: (Boolean) -> Unit,
+) {
+    Box(
+        modifier = modifier.pointerInput(player) {
+            detectTapGestures(
+                onTap = { onTap() },
+                onDoubleTap = { tapPosition ->
+                    val direction = seekOffsetMs
+                        ?: if (tapPosition.x < size.width / 2) -SEEK_INTERVAL_MS else SEEK_INTERVAL_MS
+                    player.seekBy(direction)
+                    onInteraction()
+                },
+                onLongPress = {
+                    if (player.isPlaying) {
+                        player.setPlaybackSpeed(2f)
+                        onSpeedBoostChanged(true)
+                    }
+                },
+                onPress = {
+                    tryAwaitRelease()
+                    player.setPlaybackSpeed(1f)
+                    onSpeedBoostChanged(false)
+                },
+            )
+        },
+    )
 }
 
 @Composable
