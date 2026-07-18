@@ -9,6 +9,7 @@ An Android 16-only, local-first tablet video player. The initial target is the X
 - Plays through the platform decoder stack with Media3 decoder fallback and extensions disabled.
 - Shows the system's embedded subtitle rendering and a concise playback error if decoding fails.
 - Uses a compact custom playback overlay with play/pause, release-to-seek timeline scrubbing, five-second double-tap seeking, hold-for-2× playback, and embedded track selection.
+- Saves local playback progress every five seconds and when playback pauses or a new file is chosen. Reopening a sufficiently watched document offers **Resume** or **Start over**.
 - Packages Vazirmatn Regular, Medium, SemiBold, and Bold for upcoming Persian subtitle work.
 
 ## Build and run
@@ -28,6 +29,8 @@ An Android 16-only, local-first tablet video player. The initial target is the X
 ## Validation notes
 
 The Android 16 `Pixel_Tablet` AVD was used to build, install, launch, select, and play the 1080p H.264 MKV sample with embedded subtitles. It selected `c2.goldfish.h264.decoder`.
+
+The same emulator was used to verify local resume persistence: after H.264 playback passed the ten-second threshold, force-stopping the app, reopening the same document, and choosing **Resume** restored the saved position. This validates the local data flow and UI; final playback-quality validation remains a physical-device task.
 
 The same emulator failed the 10-bit HEVC sample in `c2.goldfish.hevc.decoder`. This is an AVD codec limitation, not evidence about the Xiaomi Pad 7. Audio-track, external-subtitle, seeking, and gesture support still need physical-tablet validation.
 

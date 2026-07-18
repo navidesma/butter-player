@@ -1,6 +1,6 @@
 # Light Player UI Schema
 
-This document covers the current Android player interaction model. It does not cover the future video library, resume history, or settings screens.
+This document covers the current Android player interaction model and local resume prompt. It does not cover the future video library, resume history, or settings screens.
 
 ## Entry state
 
@@ -17,6 +17,13 @@ This document covers the current Android player interaction model. It does not c
 - Double-tap the unobstructed left or right video region to seek backward or forward five seconds. These gesture regions remain active while controls are shown; the central action, track button, and timeline retain touch priority.
 - Hold while playing to temporarily use 2× playback; release restores normal speed.
 - A concise playback error appears in the control area when the selected file cannot decode.
+
+## Resume playback
+
+- Progress is stored locally against the stable Android document URI, with no account or network synchronization.
+- The player records progress every five seconds and when playback stops or the user selects another file.
+- When reopening a document with a saved position at least ten seconds from both the start and the end, a concise dialog offers **Resume** and **Start over**.
+- Dismissing the dialog starts from the beginning. Near-complete videos begin from the start without a prompt.
 
 ## Tracks
 

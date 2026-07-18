@@ -11,8 +11,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -31,6 +35,13 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
+private const val MINIMUM_RESUME_POSITION_MS = 10_000L
+private const val RESUME_END_MARGIN_MS = 10_000L
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
@@ -54,10 +65,18 @@ private val ACCEPTED_VIDEO_MIME_TYPES = arrayOf(
 @Composable
 private fun LightPlayerApp() {
     val context = LocalContext.current
+    val progressRepository = remember(context.applicationContext) {
+        PlaybackProgressRepository(context.applicationContext)
+    }
+    val scope = rememberCoroutineScope()
     var selectedUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var tracksVersion by remember { mutableIntStateOf(0) }
+    var mediaRequestId by remember { mutableIntStateOf(0) }
+    var playerStateVersion by remember { mutableIntStateOf(0) }
+    var resumeCheckedRequestId by remember { mutableIntStateOf(-1) }
+    var pendingResume by remember { mutableStateOf<PlaybackProgress?>(null) }
     val player = remember(context) {
         ExoPlayer.Builder(context)
             .setRenderersFactory(
@@ -71,22 +90,68 @@ private fun LightPlayerApp() {
                 setSeekParameters(SeekParameters.CLOSEST_SYNC)
             }
     }
-    val openVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            context.persistReadPermission(uri)
-            selectedUriString = uri.toString()
-            selectedName = context.displayName(uri)
+    fun progressSnapshot(uriString: String?, displayName: String?): PlaybackProgress? {
+        val durationMs = player.duration
+        if (uriString == null || durationMs <= 0L) return null
+
+        return PlaybackProgress(
+            uri = uriString,
+            displayName = displayName.orEmpty(),
+            positionMs = player.currentPosition.coerceAtLeast(0L),
+            durationMs = durationMs,
+            lastPlayedAtEpochMs = System.currentTimeMillis(),
+        )
+    }
+
+    fun saveProgress(uriString: String?, displayName: String?) {
+        progressSnapshot(uriString, displayName)?.let { progress ->
+            scope.launch { progressRepository.save(progress) }
         }
     }
 
-    LaunchedEffect(selectedUriString) {
+    val openVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            saveProgress(selectedUriString, selectedName)
+            context.persistReadPermission(uri)
+            selectedUriString = uri.toString()
+            selectedName = context.displayName(uri)
+            mediaRequestId += 1
+        }
+    }
+
+    LaunchedEffect(selectedUriString, mediaRequestId) {
         selectedUriString?.let { uriString ->
             playbackError = null
+            pendingResume = null
+            resumeCheckedRequestId = -1
+            player.pause()
             player.setMediaItem(MediaItem.fromUri(Uri.parse(uriString)))
             player.prepare()
         }
     }
-    DisposableEffect(player) {
+    LaunchedEffect(player, selectedUriString, selectedName) {
+        while (isActive) {
+            delay(PROGRESS_SAVE_INTERVAL_MS)
+            progressSnapshot(selectedUriString, selectedName)?.let { progressRepository.save(it) }
+        }
+    }
+    LaunchedEffect(selectedUriString, mediaRequestId, playerStateVersion) {
+        val uriString = selectedUriString ?: return@LaunchedEffect
+        val requestId = mediaRequestId
+        if (player.playbackState != Player.STATE_READY || resumeCheckedRequestId == requestId) return@LaunchedEffect
+
+        resumeCheckedRequestId = requestId
+        val progress = progressRepository.find(uriString)
+        if (requestId != mediaRequestId) return@LaunchedEffect
+
+        if (progress?.isResumable() == true) {
+            pendingResume = progress
+            player.pause()
+        } else {
+            player.play()
+        }
+    }
+    DisposableEffect(player, selectedUriString, selectedName) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 playbackError = error.errorCodeName
@@ -95,10 +160,23 @@ private fun LightPlayerApp() {
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 tracksVersion += 1
             }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                playerStateVersion += 1
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!isPlaying) saveProgress(selectedUriString, selectedName)
+            }
         }
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
+            saveProgress(selectedUriString, selectedName)
+        }
+    }
+    DisposableEffect(player) {
+        onDispose {
             player.release()
         }
     }
@@ -119,7 +197,44 @@ private fun LightPlayerApp() {
             )
         }
     }
+
+    pendingResume?.let { progress ->
+        ResumePlaybackDialog(
+            onStartOver = {
+                pendingResume = null
+                player.seekTo(0L)
+                player.play()
+            },
+            onResume = {
+                pendingResume = null
+                player.seekTo(progress.positionMs.coerceAtMost(player.duration.coerceAtLeast(0L)))
+                player.play()
+            },
+        )
+    }
 }
+
+@Composable
+private fun ResumePlaybackDialog(onStartOver: () -> Unit, onResume: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onStartOver,
+        title = { Text("Resume video?") },
+        text = { Text("Continue from where you stopped?") },
+        dismissButton = {
+            TextButton(onClick = onStartOver) {
+                Text("Start over")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onResume) {
+                Text("Resume")
+            }
+        },
+    )
+}
+
+private fun PlaybackProgress.isResumable(): Boolean =
+    positionMs >= MINIMUM_RESUME_POSITION_MS && durationMs - positionMs >= RESUME_END_MARGIN_MS
 
 private fun Context.persistReadPermission(uri: Uri) {
     runCatching {

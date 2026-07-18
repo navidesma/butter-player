@@ -1,0 +1,9 @@
+// Local Room persistence schema for Light Player. Covers app-owned playback state only; it omits media files, document-provider metadata, and future library data.
+
+Table playback_progress {
+  uri varchar [pk, note: 'Persisted Android document URI']
+  display_name varchar [not null]
+  position_ms bigint [not null]
+  duration_ms bigint [not null]
+  last_played_at_epoch_ms bigint [not null]
+}
