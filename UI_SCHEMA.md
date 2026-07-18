@@ -1,0 +1,32 @@
+# Light Player UI Schema
+
+This document covers the current Android player interaction model. It does not cover the future video library, resume history, or settings screens.
+
+## Entry state
+
+- The empty state has one primary action: **Open video**.
+- It reports whether the device exposes hardware H.264 and H.265 decoders, but does not promise support for every profile or container combination.
+- The Android system document picker is the entry point for local media files.
+
+## Active player
+
+- Video fills the available window and preserves its aspect ratio; the application does not force orientation.
+- A control overlay appears on entry and after a single tap. It hides automatically while playing.
+- The overlay has one central **Play** or **Pause** action, a concise filename, a timeline, elapsed/duration labels, and one **Tracks** entry point.
+- Timeline dragging changes the visual position immediately but seeks only on release, using closest-sync seeking to avoid repeated expensive decoder seeks.
+- Double-tap the left or right half of the video to seek backward or forward five seconds.
+- Hold while playing to temporarily use 2× playback; release restores normal speed.
+- A concise playback error appears in the control area when the selected file cannot decode.
+
+## Tracks
+
+- **Tracks** opens one bottom sheet with audio and subtitle choices.
+- One audio track can be active. Subtitle tracks can be selected or disabled.
+- Track labels prefer embedded labels, then language, then a short numbered fallback.
+- External subtitle matching/picking is not implemented yet.
+
+## Accessibility and layout
+
+- Text actions remain labelled; icons do not replace labels in the initial slice.
+- Playback controls and the track sheet use Material controls with visible interaction feedback.
+- The layout adapts to Android 16 tablet window sizes; it does not rely on a locked orientation.

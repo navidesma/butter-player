@@ -8,6 +8,7 @@ An Android 16-only, local-first tablet video player. The initial target is the X
 - Accepts standard video types plus Matroska document types, allowing MKV selection.
 - Plays through the platform decoder stack with Media3 decoder fallback and extensions disabled.
 - Shows the system's embedded subtitle rendering and a concise playback error if decoding fails.
+- Uses a compact custom playback overlay with play/pause, release-to-seek timeline scrubbing, five-second double-tap seeking, hold-for-2× playback, and embedded track selection.
 - Packages Vazirmatn Regular, Medium, SemiBold, and Bold for upcoming Persian subtitle work.
 
 ## Build and run
@@ -34,3 +35,5 @@ Physical Xiaomi Pad 7 validation on Android 16 succeeded for the current playbac
 
 - 1080p H.264/AVC MKV used `c2.qti.avc.decoder` and rendered 110 frames over the sampled five-second interval with zero drops.
 - 720p 10-bit HEVC Main 10 MKV used `c2.qti.hevc.decoder` and rendered 108 frames over the sampled five-second interval with zero drops.
+
+The same physical device was used to open the player-control overlay, list embedded audio and subtitle tracks, and verify right-side double-tap seeking. Hold-to-play at 2× and timeline scrubbing are implemented but remain in the manual verification queue.

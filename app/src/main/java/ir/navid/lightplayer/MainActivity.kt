@@ -10,43 +10,27 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
+import androidx.media3.exoplayer.SeekParameters
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
@@ -73,6 +57,7 @@ private fun LightPlayerApp() {
     var selectedUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
     var playbackError by remember { mutableStateOf<String?>(null) }
+    var tracksVersion by remember { mutableIntStateOf(0) }
     val player = remember(context) {
         ExoPlayer.Builder(context)
             .setRenderersFactory(
@@ -81,7 +66,10 @@ private fun LightPlayerApp() {
                     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF),
             )
             .build()
-            .apply { playWhenReady = true }
+            .apply {
+                playWhenReady = true
+                setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            }
     }
     val openVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -103,6 +91,10 @@ private fun LightPlayerApp() {
             override fun onPlayerError(error: PlaybackException) {
                 playbackError = error.errorCodeName
             }
+
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                tracksVersion += 1
+            }
         }
         player.addListener(listener)
         onDispose {
@@ -118,77 +110,13 @@ private fun LightPlayerApp() {
                 onOpenVideo = { openVideo.launch(ACCEPTED_VIDEO_MIME_TYPES) },
             )
         } else {
-            PlaybackScreen(
+            PlayerScreen(
                 player = player,
                 fileName = selectedName.orEmpty(),
                 playbackError = playbackError,
+                tracksVersion = tracksVersion,
                 onOpenAnother = { openVideo.launch(ACCEPTED_VIDEO_MIME_TYPES) },
             )
-        }
-    }
-}
-
-@Composable
-private fun EmptyPlayerState(hardwareSupport: String, onOpenVideo: () -> Unit) {
-    Box(
-        modifier = Modifier.fillMaxSize().padding(PaddingValues(horizontal = 32.dp, vertical = 24.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier.widthIn(max = 560.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(text = "Light Player", style = MaterialTheme.typography.headlineMedium, color = Color.White)
-            Text(text = hardwareSupport, style = MaterialTheme.typography.bodyMedium, color = Color.LightGray)
-            Spacer(modifier = Modifier.height(8.dp))
-            Button(onClick = onOpenVideo) {
-                Text("Open video")
-            }
-        }
-    }
-}
-
-@Composable
-private fun PlaybackScreen(
-    player: ExoPlayer,
-    fileName: String,
-    playbackError: String?,
-    onOpenAnother: () -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        AndroidView(
-            modifier = Modifier.fillMaxWidth().weight(1f).background(Color.Black),
-            factory = { viewContext ->
-                PlayerView(viewContext).apply {
-                    useController = true
-                    controllerShowTimeoutMs = 4_000
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                    this.player = player
-                }
-            },
-            update = { it.player = player },
-        )
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = fileName,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            playbackError?.let { error ->
-                Text(
-                    text = "Playback failed: $error",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            OutlinedButton(onClick = onOpenAnother) {
-                Text("Open another video")
-            }
         }
     }
 }
