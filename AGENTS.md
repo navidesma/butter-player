@@ -8,7 +8,9 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 
 ## Current state
 
-- Planning and documentation only; no Android application module exists yet.
+- An Android application module exists and builds as a debug APK.
+- The initial playback slice opens a local document, uses Media3/ExoPlayer over the platform `MediaCodec` stack, renders video through `PlayerView`, and displays embedded subtitles supplied by the selected video.
+- The document picker accepts normal video MIME types and Matroska types so MKV files are selectable on devices/providers that do not classify MKV as `video/*`.
 - `ROADMAP.md` is the source of truth for product scope and expected capabilities.
 - `AI_DESIGN_GUIDELINES.md` is mandatory for all UI and interaction design.
 - The user has an Android 16 tablet virtual device already configured in Android Studio.
@@ -17,10 +19,10 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 ## Platform and architecture decisions
 
 - Android baseline: `minSdk 36`, `targetSdk 36`, and `compileSdk 36` (Android 16 only). Do not add older-Android compatibility branches unless the user explicitly changes this decision.
-- Build a native Kotlin Android application with Jetpack Compose and Media3/ExoPlayer backed by Android `MediaCodec` hardware decoding where available. Do not write a playback engine from scratch.
-- Optimize and validate primarily against the Xiaomi Pad 7 and the existing Android 16 tablet emulator. Real-device validation is required before declaring playback, decoder, subtitle, or gesture behavior reliable.
+- Build a native Kotlin Android application with Jetpack Compose and Media3/ExoPlayer backed by Android `MediaCodec` hardware decoding where available. The initial player disables Media3 decoder fallback and extension renderers; do not add a bundled software-decoder stack without an explicit product decision.
+- Optimize and validate primarily against the Xiaomi Pad 7 and the existing Android 16 tablet emulator. Real-device validation is required before declaring playback, decoder, subtitle, or gesture behavior reliable. The initial physical checks succeeded: the Pad 7 selected `c2.qti.avc.decoder` for the 1080p H.264 sample and `c2.qti.hevc.decoder` for the 720p HEVC Main 10 sample, with no dropped frames over each sampled five-second interval.
 - The player should start with MP4 and MKV containers; H.264/AVC and H.265/HEVC playback; multiple audio and subtitle tracks; embedded and external subtitles; and local resume/progress data. Codec and container support is capability-dependent, so unsupported combinations must fail clearly rather than be promised universally.
-- Subtitle rendering must support Persian/RTL text and use Vazirmatn. Source TTF files are kept in `ttf/`; copy only the needed weights into Android font resources when the app module is created.
+- Subtitle rendering must support Persian/RTL text and use Vazirmatn. Source TTF files are kept in `ttf/`; Regular, Medium, SemiBold, and Bold are copied to `app/src/main/res/font/` for the Android app.
 - Local media discovery must use Android's current scoped-storage/media APIs and document picker as appropriate. Do not request broad legacy-storage permissions.
 
 ## Android development and emulator notes
@@ -40,20 +42,23 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 ## Important files
 
 - `ROADMAP.md` — product scope and feature expectations.
+- `README.md` — current implementation, local build, and emulator-validation notes.
 - `AI_DESIGN_GUIDELINES.md` — mandatory product UI philosophy and review process.
+- `app/` — Android application module; `MainActivity.kt` owns the minimal document-picker/player flow.
 - `ttf/` — versioned Vazirmatn TTF source assets (Regular, Medium, SemiBold, Bold, and additional weights).
 - `test-media/` — ignored local playback corpus; currently includes MKV AVC/H.264 and HEVC/H.265 samples, several 10-bit HEVC and 6-channel variants, embedded soft subtitles, and an externally matched SRT sample.
 - `AGENTS.md` — this guide.
 
 ## Validation
 
-- Once the Android project exists, run the narrowest relevant Gradle task first (for example `gradlew.bat :app:assembleDebug`), then install and test on the configured Android 16 tablet emulator.
+- Build with `gradlew.bat :app:assembleDebug`, then install and test on the configured Android 16 tablet emulator.
 - Test playback behavior and subtitle rendering with representative real media files on the Xiaomi Pad 7 before calling a feature complete.
+- The `Pixel_Tablet` Android 16 AVD successfully played the 1080p H.264 MKV sample with embedded subtitles using `c2.goldfish.h264.decoder`. Its 10-bit HEVC playback failed in `c2.goldfish.hevc.decoder`; treat this as an emulator limitation and do not use it to assess the Xiaomi Pad 7.
+- The physical Xiaomi Pad 7 (model `2410CRP4CG`, Android 16) successfully played the 1080p H.264 sample through `c2.qti.avc.decoder` and the 720p HEVC Main 10 sample through `c2.qti.hevc.decoder`, with zero dropped video frames during each five-second sampled interval.
 - Put local playback samples in the ignored `test-media/` directory. Do not commit media files, subtitles, screenshots containing personal information, or codec-test artifacts.
 
 ## Pending
 
-- Create the Android project foundation and select/pin the Kotlin, Compose, Android Gradle Plugin, and Media3 versions compatible with API 36.
 - Define the initial library, player, subtitle, and playback-resume flows before UI implementation.
-- Copy the required Vazirmatn weights into Android font resources when the Android resource structure exists.
 - Collect a small legal test corpus covering MP4/MKV, AVC/H.264 8-bit and 10-bit, HEVC/H.265 (including Main 10), multiple audio tracks, embedded subtitles, and matching external Persian subtitle files.
+- Validate the remaining subtitle, seek, audio-track, external-subtitle, and gesture matrix on the Xiaomi Pad 7; the emulator cannot validate its HEVC Main 10 hardware path.

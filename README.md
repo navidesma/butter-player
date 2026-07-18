@@ -1,0 +1,36 @@
+# Light Player
+
+An Android 16-only, local-first tablet video player. The initial target is the Xiaomi Pad 7; playback uses Media3/ExoPlayer with Android's platform `MediaCodec` path and no bundled software-decoder extensions.
+
+## Current slice
+
+- Opens local video files with the Android system document picker.
+- Accepts standard video types plus Matroska document types, allowing MKV selection.
+- Plays through the platform decoder stack with Media3 decoder fallback and extensions disabled.
+- Shows the system's embedded subtitle rendering and a concise playback error if decoding fails.
+- Packages Vazirmatn Regular, Medium, SemiBold, and Bold for upcoming Persian subtitle work.
+
+## Build and run
+
+1. Open this folder in Android Studio, or install Android SDK platform 36.1 and use the Studio-bundled JDK 21.
+2. Let Android Studio create `local.properties` with the local SDK location if it is absent.
+3. Build with:
+
+   ```powershell
+   .\gradlew.bat :app:assembleDebug
+   ```
+
+4. Install `app\build\outputs\apk\debug\app-debug.apk` on an Android 16 device or the `Pixel_Tablet` AVD.
+
+`test-media/` is intentionally ignored by Git. It holds local samples only.
+
+## Validation notes
+
+The Android 16 `Pixel_Tablet` AVD was used to build, install, launch, select, and play the 1080p H.264 MKV sample with embedded subtitles. It selected `c2.goldfish.h264.decoder`.
+
+The same emulator failed the 10-bit HEVC sample in `c2.goldfish.hevc.decoder`. This is an AVD codec limitation, not evidence about the Xiaomi Pad 7. Audio-track, external-subtitle, seeking, and gesture support still need physical-tablet validation.
+
+Physical Xiaomi Pad 7 validation on Android 16 succeeded for the current playback slice:
+
+- 1080p H.264/AVC MKV used `c2.qti.avc.decoder` and rendered 110 frames over the sampled five-second interval with zero drops.
+- 720p 10-bit HEVC Main 10 MKV used `c2.qti.hevc.decoder` and rendered 108 frames over the sampled five-second interval with zero drops.
