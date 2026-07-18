@@ -1,0 +1,22 @@
+# Android / Gradle local state
+.gradle/
+**/build/
+local.properties
+.externalNativeBuild/
+.cxx/
+
+# Android Studio and IntelliJ user state
+.idea/
+*.iml
+
+# Local signing material
+*.jks
+*.keystore
+
+# Local media corpus for playback testing (keep the placeholder tracked)
+test-media/*
+!test-media/.gitkeep
+
+# Operating-system files
+.DS_Store
+Thumbs.db
