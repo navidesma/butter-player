@@ -12,6 +12,7 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 - The initial playback slice opens a local document, uses Media3/ExoPlayer over the platform `MediaCodec` stack, renders video through `PlayerView`, and displays embedded subtitles supplied by the selected video.
 - The player core provides a compact custom overlay: play/pause, closest-sync release-to-seek timeline scrubbing, five-second double-tap seeking, hold-for-2× playback, and a bottom sheet for embedded audio/subtitle selection.
 - Playback progress is stored locally in Room. Reopening a partially watched document offers a concise Resume/Start over choice; data is keyed by the persisted document URI and is not synchronized externally.
+- External SRT, WebVTT, ASS, and SSA files can be selected from Tracks. A persisted scoped subtitle-folder grant enables automatic same-basename matching for later video selections; manual selections preserve the current playback position. Media3 subtitle rendering uses Vazirmatn.
 - The document picker accepts normal video MIME types and Matroska types so MKV files are selectable on devices/providers that do not classify MKV as `video/*`.
 - `ROADMAP.md` is the source of truth for product scope and expected capabilities.
 - `AI_DESIGN_GUIDELINES.md` is mandatory for all UI and interaction design.
@@ -59,12 +60,13 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 - Test playback behavior and subtitle rendering with representative real media files on the Xiaomi Pad 7 before calling a feature complete.
 - The `Pixel_Tablet` Android 16 AVD successfully played the 1080p H.264 MKV sample with embedded subtitles using `c2.goldfish.h264.decoder`. Its 10-bit HEVC playback failed in `c2.goldfish.hevc.decoder`; treat this as an emulator limitation and do not use it to assess the Xiaomi Pad 7.
 - The `Pixel_Tablet` Android 16 AVD also saved H.264 progress, showed the resume prompt after a force-stop and reopening the same document, and restored the saved position after **Resume**.
+- The `Pixel_Tablet` Android 16 AVD accepted the supplied SRT in the external-subtitle picker, reloaded the H.264 video at its current position, and exposed the file as a selectable Media3 text track. The folder-match and Persian subtitle-rendering paths still need physical-tablet validation.
 - The physical Xiaomi Pad 7 (model `2410CRP4CG`, Android 16) successfully played the 1080p H.264 sample through `c2.qti.avc.decoder` and the 720p HEVC Main 10 sample through `c2.qti.hevc.decoder`, with zero dropped video frames during each five-second sampled interval.
 - On the physical Pad 7, the player-control overlay displayed correctly, the track sheet listed the embedded audio/subtitle choices, and a right-side double tap advanced playback while the overlay remained visible. Hold-to-play at 2× and timeline scrubbing remain to be manually verified.
 - Put local playback samples in the ignored `test-media/` directory. Do not commit media files, subtitles, screenshots containing personal information, or codec-test artifacts.
 
 ## Pending
 
-- Define the initial library and external-subtitle flows before implementing them.
+- Define the initial library flow before implementing it.
 - Collect a small legal test corpus covering MP4/MKV, AVC/H.264 8-bit and 10-bit, HEVC/H.265 (including Main 10), multiple audio tracks, embedded subtitles, and matching external Persian subtitle files.
-- Manually validate hold-to-play at 2×, timeline scrubbing, track switching, external subtitles, and the remaining gesture matrix on the Xiaomi Pad 7; the emulator cannot validate its HEVC Main 10 hardware path.
+- Manually validate hold-to-play at 2×, timeline scrubbing, track switching, external subtitle selection/folder matching, Persian subtitle rendering, and the remaining gesture matrix on the Xiaomi Pad 7; the emulator cannot validate its HEVC Main 10 hardware path.

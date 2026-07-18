@@ -30,10 +30,13 @@ This document covers the current Android player interaction model and local resu
 - **Tracks** opens one bottom sheet with audio and subtitle choices.
 - One audio track can be active. Subtitle tracks can be selected or disabled.
 - Track labels prefer embedded labels, then language, then a short numbered fallback.
-- External subtitle matching/picking is not implemented yet.
+- The same sheet provides **Pick subtitle** for SRT, WebVTT, ASS, and SSA files; the selected file is attached at the current playback position and selected over an embedded default subtitle.
+- **Choose subtitle folder** retains a scoped folder grant. When a later video has the same basename as a supported subtitle in that folder, the external subtitle is attached automatically.
+- The selected external filename is shown with a **Clear external subtitle** action. The sheet scrolls or expands when its track list exceeds the available space.
 
 ## Accessibility and layout
 
 - Text actions remain labelled; icons do not replace labels in the initial slice.
 - Playback controls and the track sheet use Material controls with visible interaction feedback.
+- Subtitle rendering uses Vazirmatn, including Persian/RTL external subtitle text.
 - The layout adapts to Android 16 tablet window sizes; it does not rely on a locked orientation.

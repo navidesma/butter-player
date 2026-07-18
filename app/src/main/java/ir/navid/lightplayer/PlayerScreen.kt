@@ -2,6 +2,8 @@ package ir.navid.lightplayer
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +43,7 @@ import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -84,6 +87,11 @@ fun PlayerScreen(
     playbackError: String?,
     tracksVersion: Int,
     onOpenAnother: () -> Unit,
+    externalSubtitleName: String?,
+    hasSubtitleFolder: Boolean,
+    onPickExternalSubtitle: () -> Unit,
+    onChooseSubtitleFolder: () -> Unit,
+    onClearExternalSubtitle: () -> Unit,
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var isSpeedBoostActive by remember { mutableStateOf(false) }
@@ -118,6 +126,16 @@ fun PlayerScreen(
                 PlayerView(viewContext).apply {
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    subtitleView?.setStyle(
+                        CaptionStyleCompat(
+                            android.graphics.Color.WHITE,
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT,
+                            CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                            android.graphics.Color.BLACK,
+                            viewContext.resources.getFont(R.font.vazirmatn_regular),
+                        ),
+                    )
                     this.player = player
                 }
             },
@@ -194,6 +212,17 @@ fun PlayerScreen(
             player = player,
             tracksVersion = tracksVersion,
             onDismiss = { isTrackSheetVisible = false },
+            externalSubtitleName = externalSubtitleName,
+            hasSubtitleFolder = hasSubtitleFolder,
+            onPickExternalSubtitle = {
+                isTrackSheetVisible = false
+                onPickExternalSubtitle()
+            },
+            onChooseSubtitleFolder = {
+                isTrackSheetVisible = false
+                onChooseSubtitleFolder()
+            },
+            onClearExternalSubtitle = onClearExternalSubtitle,
         )
     }
 }
@@ -293,13 +322,25 @@ private fun PlayerControls(
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun TrackSelectionSheet(player: ExoPlayer, tracksVersion: Int, onDismiss: () -> Unit) {
+private fun TrackSelectionSheet(
+    player: ExoPlayer,
+    tracksVersion: Int,
+    onDismiss: () -> Unit,
+    externalSubtitleName: String?,
+    hasSubtitleFolder: Boolean,
+    onPickExternalSubtitle: () -> Unit,
+    onChooseSubtitleFolder: () -> Unit,
+    onClearExternalSubtitle: () -> Unit,
+) {
     val audioOptions = remember(tracksVersion) { player.trackOptions(C.TRACK_TYPE_AUDIO) }
     val subtitleOptions = remember(tracksVersion) { player.trackOptions(C.TRACK_TYPE_TEXT) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("Tracks", style = MaterialTheme.typography.titleLarge)
@@ -317,7 +358,46 @@ private fun TrackSelectionSheet(player: ExoPlayer, tracksVersion: Int, onDismiss
                 onSelect = { player.selectTrack(it) },
                 onDisable = { player.disableSubtitles() },
             )
+            HorizontalDivider()
+            ExternalSubtitleSection(
+                subtitleName = externalSubtitleName,
+                hasSubtitleFolder = hasSubtitleFolder,
+                onPickSubtitle = onPickExternalSubtitle,
+                onChooseFolder = onChooseSubtitleFolder,
+                onClearSubtitle = onClearExternalSubtitle,
+            )
             Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun ExternalSubtitleSection(
+    subtitleName: String?,
+    hasSubtitleFolder: Boolean,
+    onPickSubtitle: () -> Unit,
+    onChooseFolder: () -> Unit,
+    onClearSubtitle: () -> Unit,
+) {
+    Text("External subtitles", style = MaterialTheme.typography.titleMedium)
+    subtitleName?.let { name ->
+        Text(
+            text = name,
+            color = Color.LightGray,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+    TextButton(onClick = onPickSubtitle) {
+        Text("Pick subtitle")
+    }
+    TextButton(onClick = onChooseFolder) {
+        Text(if (hasSubtitleFolder) "Change subtitle folder" else "Choose subtitle folder")
+    }
+    if (subtitleName != null) {
+        TextButton(onClick = onClearSubtitle) {
+            Text("Clear external subtitle")
         }
     }
 }
@@ -370,6 +450,25 @@ private fun ExoPlayer.selectTrack(option: TrackOption) {
         .buildUpon()
         .setTrackTypeDisabled(option.trackType, false)
         .setOverrideForType(TrackSelectionOverride(option.trackGroup, option.trackIndex))
+        .build()
+}
+
+fun ExoPlayer.selectExternalSubtitle() {
+    val externalTrack = currentTracks.groups.firstNotNullOfOrNull { group ->
+        if (group.type != C.TRACK_TYPE_TEXT) return@firstNotNullOfOrNull null
+
+        (0 until group.length)
+            .firstOrNull { trackIndex -> group.getTrackFormat(trackIndex).id == "external-subtitle" }
+            ?.let { trackIndex -> group to trackIndex }
+    } ?: return
+
+    val (group, trackIndex) = externalTrack
+    if (group.isTrackSelected(trackIndex)) return
+
+    trackSelectionParameters = trackSelectionParameters
+        .buildUpon()
+        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
         .build()
 }
 

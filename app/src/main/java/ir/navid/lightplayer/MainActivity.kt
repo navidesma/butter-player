@@ -21,6 +21,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -30,18 +31,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.MediaItem
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
 private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
 private const val MINIMUM_RESUME_POSITION_MS = 10_000L
 private const val RESUME_END_MARGIN_MS = 10_000L
+private const val SUBTITLE_FOLDER_PREFERENCES = "subtitle_settings"
+private const val SUBTITLE_FOLDER_URI_KEY = "subtitle_folder_uri"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
@@ -62,18 +70,48 @@ private val ACCEPTED_VIDEO_MIME_TYPES = arrayOf(
     "application/octet-stream",
 )
 
+private val ACCEPTED_SUBTITLE_MIME_TYPES = arrayOf(
+    "application/x-subrip",
+    "text/vtt",
+    "text/x-ssa",
+    "text/*",
+    "application/octet-stream",
+)
+
+private val SUBTITLE_MIME_TYPES = mapOf(
+    "srt" to "application/x-subrip",
+    "vtt" to "text/vtt",
+    "ass" to "text/x-ssa",
+    "ssa" to "text/x-ssa",
+)
+
+private data class ExternalSubtitle(
+    val uriString: String,
+    val displayName: String,
+)
+
 @Composable
 private fun LightPlayerApp() {
     val context = LocalContext.current
     val progressRepository = remember(context.applicationContext) {
         PlaybackProgressRepository(context.applicationContext)
     }
+    val subtitlePreferences = remember(context.applicationContext) {
+        context.applicationContext.getSharedPreferences(SUBTITLE_FOLDER_PREFERENCES, Context.MODE_PRIVATE)
+    }
     val scope = rememberCoroutineScope()
     var selectedUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
+    var externalSubtitle by remember { mutableStateOf<ExternalSubtitle?>(null) }
+    var subtitleFolderUriString by remember {
+        mutableStateOf(subtitlePreferences.getString(SUBTITLE_FOLDER_URI_KEY, null))
+    }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var tracksVersion by remember { mutableIntStateOf(0) }
     var mediaRequestId by remember { mutableIntStateOf(0) }
+    var videoSelectionRequestId by remember { mutableIntStateOf(0) }
+    var requestedStartPositionMs by remember { mutableLongStateOf(0L) }
+    var shouldOfferResume by remember { mutableStateOf(true) }
     var playerStateVersion by remember { mutableIntStateOf(0) }
     var resumeCheckedRequestId by remember { mutableIntStateOf(-1) }
     var pendingResume by remember { mutableStateOf<PlaybackProgress?>(null) }
@@ -109,23 +147,75 @@ private fun LightPlayerApp() {
         }
     }
 
+    fun reloadWithExternalSubtitle(subtitle: ExternalSubtitle?, startPositionMs: Long) {
+        externalSubtitle = subtitle
+        requestedStartPositionMs = startPositionMs.coerceAtLeast(0L)
+        shouldOfferResume = false
+        mediaRequestId += 1
+    }
+
     val openVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             saveProgress(selectedUriString, selectedName)
             context.persistReadPermission(uri)
-            selectedUriString = uri.toString()
-            selectedName = context.displayName(uri)
-            mediaRequestId += 1
+            val uriString = uri.toString()
+            val displayName = context.displayName(uri)
+            val requestId = videoSelectionRequestId + 1
+            videoSelectionRequestId = requestId
+            selectedUriString = uriString
+            selectedName = displayName
+            externalSubtitle = null
+            requestedStartPositionMs = 0L
+            shouldOfferResume = true
+            scope.launch {
+                val matchedSubtitle = withContext(Dispatchers.IO) {
+                    context.findMatchingSubtitle(subtitleFolderUriString, displayName)
+                }
+                if (requestId == videoSelectionRequestId && selectedUriString == uriString) {
+                    externalSubtitle = matchedSubtitle
+                    mediaRequestId += 1
+                }
+            }
+        }
+    }
+    val pickExternalSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            context.persistReadPermission(uri)
+            reloadWithExternalSubtitle(
+                subtitle = ExternalSubtitle(uri.toString(), context.displayName(uri).orEmpty()),
+                startPositionMs = player.currentPosition,
+            )
+        }
+    }
+    val chooseSubtitleFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            context.persistReadPermission(uri)
+            val uriString = uri.toString()
+            subtitlePreferences.edit().putString(SUBTITLE_FOLDER_URI_KEY, uriString).apply()
+            subtitleFolderUriString = uriString
+            val currentPositionMs = player.currentPosition
+            val currentVideoName = selectedName
+            scope.launch {
+                val matchedSubtitle = withContext(Dispatchers.IO) {
+                    context.findMatchingSubtitle(uriString, currentVideoName)
+                }
+                if (matchedSubtitle != null && selectedName == currentVideoName) {
+                    reloadWithExternalSubtitle(matchedSubtitle, currentPositionMs)
+                }
+            }
         }
     }
 
-    LaunchedEffect(selectedUriString, mediaRequestId) {
+    LaunchedEffect(mediaRequestId) {
         selectedUriString?.let { uriString ->
             playbackError = null
             pendingResume = null
             resumeCheckedRequestId = -1
             player.pause()
-            player.setMediaItem(MediaItem.fromUri(Uri.parse(uriString)))
+            player.setMediaItem(
+                Uri.parse(uriString).mediaItemWithExternalSubtitle(externalSubtitle),
+                requestedStartPositionMs,
+            )
             player.prepare()
         }
     }
@@ -135,13 +225,13 @@ private fun LightPlayerApp() {
             progressSnapshot(selectedUriString, selectedName)?.let { progressRepository.save(it) }
         }
     }
-    LaunchedEffect(selectedUriString, mediaRequestId, playerStateVersion) {
+    LaunchedEffect(selectedUriString, mediaRequestId, playerStateVersion, shouldOfferResume) {
         val uriString = selectedUriString ?: return@LaunchedEffect
         val requestId = mediaRequestId
         if (player.playbackState != Player.STATE_READY || resumeCheckedRequestId == requestId) return@LaunchedEffect
 
         resumeCheckedRequestId = requestId
-        val progress = progressRepository.find(uriString)
+        val progress = if (shouldOfferResume) progressRepository.find(uriString) else null
         if (requestId != mediaRequestId) return@LaunchedEffect
 
         if (progress?.isResumable() == true) {
@@ -151,13 +241,14 @@ private fun LightPlayerApp() {
             player.play()
         }
     }
-    DisposableEffect(player, selectedUriString, selectedName) {
+    DisposableEffect(player, selectedUriString, selectedName, externalSubtitle?.uriString) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 playbackError = error.errorCodeName
             }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                if (externalSubtitle != null) player.selectExternalSubtitle()
                 tracksVersion += 1
             }
 
@@ -194,6 +285,15 @@ private fun LightPlayerApp() {
                 playbackError = playbackError,
                 tracksVersion = tracksVersion,
                 onOpenAnother = { openVideo.launch(ACCEPTED_VIDEO_MIME_TYPES) },
+                externalSubtitleName = externalSubtitle?.displayName,
+                hasSubtitleFolder = subtitleFolderUriString != null,
+                onPickExternalSubtitle = { pickExternalSubtitle.launch(ACCEPTED_SUBTITLE_MIME_TYPES) },
+                onChooseSubtitleFolder = { chooseSubtitleFolder.launch(null) },
+                onClearExternalSubtitle = {
+                    if (externalSubtitle != null) {
+                        reloadWithExternalSubtitle(null, player.currentPosition)
+                    }
+                },
             )
         }
     }
@@ -235,6 +335,48 @@ private fun ResumePlaybackDialog(onStartOver: () -> Unit, onResume: () -> Unit) 
 
 private fun PlaybackProgress.isResumable(): Boolean =
     positionMs >= MINIMUM_RESUME_POSITION_MS && durationMs - positionMs >= RESUME_END_MARGIN_MS
+
+private fun Uri.mediaItemWithExternalSubtitle(externalSubtitle: ExternalSubtitle?): MediaItem {
+    val builder = MediaItem.Builder().setUri(this)
+    externalSubtitle?.let { subtitle ->
+        builder.setSubtitleConfigurations(
+            listOf(
+                MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.uriString))
+                    .setId("external-subtitle")
+                    .setMimeType(subtitle.displayName.subtitleMimeType())
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .build(),
+            ),
+        )
+    }
+    return builder.build()
+}
+
+private fun String.subtitleMimeType(): String =
+    SUBTITLE_MIME_TYPES[substringAfterLast('.', missingDelimiterValue = "").lowercase(Locale.ROOT)]
+        ?: "application/x-subrip"
+
+private fun Context.findMatchingSubtitle(
+    subtitleFolderUriString: String?,
+    videoName: String?,
+): ExternalSubtitle? {
+    val videoStem = videoName?.substringBeforeLast('.', missingDelimiterValue = videoName) ?: return null
+    val folderUri = subtitleFolderUriString ?: return null
+
+    return runCatching {
+        DocumentFile.fromTreeUri(this, Uri.parse(folderUri))
+            ?.listFiles()
+            ?.firstOrNull { file ->
+                val name = file.name ?: return@firstOrNull false
+                val extension = name.substringAfterLast('.', missingDelimiterValue = "").lowercase(Locale.ROOT)
+                extension in SUBTITLE_MIME_TYPES &&
+                    name.substringBeforeLast('.', missingDelimiterValue = name).equals(videoStem, ignoreCase = true)
+            }
+            ?.let { file ->
+                ExternalSubtitle(file.uri.toString(), file.name.orEmpty())
+            }
+    }.getOrNull()
+}
 
 private fun Context.persistReadPermission(uri: Uri) {
     runCatching {
