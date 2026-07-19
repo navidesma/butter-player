@@ -75,6 +75,7 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 - On the Pad 7, a persisted subtitle-folder grant successfully attached and rendered a matching same-basename Persian external subtitle automatically.
 - On the physical Pad 7, the player-control overlay displayed correctly, the track sheet listed the embedded audio/subtitle choices, and a right-side double tap advanced playback while the overlay remained visible.
 - The remaining physical Pad 7 interaction matrix also passed: embedded subtitle selection, matching external SRT selection, audio-track switching, timeline release-to-seek, five-second double-tap seeking, and hold-for-2× playback all worked correctly.
+- The physical Pad 7 also passed real-time horizontal swipe seeking, including a brief post-seek buffer before playback resumed, and showed the brightness/volume percentage feedback for the left/right vertical gestures. Its app-wide brightness preference persisted after the gesture, and media-volume changes reached the Android media stream.
 - Put local playback samples in the ignored `test-media/` directory. Do not commit media files, subtitles, screenshots containing personal information, or codec-test artifacts.
 
 ## Pending

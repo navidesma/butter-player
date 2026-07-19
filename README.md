@@ -62,6 +62,8 @@ Physical Xiaomi Pad 7 validation on Android 16 succeeded for the current playbac
 
 The same physical device was used to open the player-control overlay, list embedded audio and subtitle tracks, and verify right-side double-tap seeking while the overlay remained visible.
 
+The Pad 7 also verified real-time horizontal swipe seeking, left-side brightness adjustment with saved app-wide brightness, and right-side Android media-volume adjustment. The H.264 stream briefly buffered after the continuous seek, then resumed playback normally.
+
 The remaining Pad 7 interaction checks passed: embedded subtitle selection, matching external SRT selection, persisted-folder automatic matching and Persian rendering, audio-track switching, release-to-seek timeline scrubbing, five-second double-tap seeking, and hold-for-2× playback. The display stayed awake only during active playback; immersive/system-bar transitions and MediaSession media-button pause/resume also passed.
 
 ## Next considerations
