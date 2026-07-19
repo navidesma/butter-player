@@ -26,6 +26,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -88,6 +90,7 @@ fun PlayerScreen(
     fileName: String,
     playbackError: String?,
     tracksVersion: Int,
+    onSystemBarsVisible: (Boolean) -> Unit,
     onOpenLibrary: () -> Unit,
     externalSubtitleName: String?,
     hasSubtitleFolder: Boolean,
@@ -103,6 +106,14 @@ fun PlayerScreen(
     var isPlaying by remember { mutableStateOf(player.isPlaying) }
     var scrubPositionMs by remember { mutableLongStateOf(0L) }
     var isScrubbing by remember { mutableStateOf(false) }
+    val composeView = LocalView.current
+
+    DisposableEffect(composeView, isPlaying) {
+        composeView.keepScreenOn = isPlaying
+        onDispose {
+            composeView.keepScreenOn = false
+        }
+    }
 
     LaunchedEffect(player) {
         while (isActive) {
@@ -119,6 +130,12 @@ fun PlayerScreen(
             delay(CONTROL_HIDE_DELAY_MS)
             controlsVisible = false
         }
+    }
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) controlsVisible = true
+    }
+    LaunchedEffect(controlsVisible) {
+        onSystemBarsVisible(controlsVisible)
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {

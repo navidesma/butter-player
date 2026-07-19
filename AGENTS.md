@@ -11,6 +11,7 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 - An Android application module exists and builds as a debug APK. The current development version is `0.0.0` (version code 1).
 - The app opens to a scoped-storage `MediaStore` library with lazy thumbnail previews, filename search, newest/name/duration sorting, last-played, progress information, and manual refresh; the document picker remains available for individual files. Playback uses Media3/ExoPlayer over the platform `MediaCodec` stack, renders video through `PlayerView`, and displays embedded subtitles supplied by the selected video.
 - The player core provides a compact custom overlay: play/pause, closest-sync release-to-seek timeline scrubbing that keeps controls visible until release, five-second double-tap seeking, hold-for-2× playback, and a bottom sheet for embedded audio/subtitle selection.
+- Playback uses an active MediaSession with audio-focus handling and media-button support while the app is open. The screen stays awake only during active playback; player controls show Android's status/navigation bars, while uninterrupted playback uses immersive system bars. Library always restores the system bars.
 - Playback progress is stored locally in Room. Reopening a partially watched document offers a concise Resume/Start over choice; data is keyed by the persisted document URI and is not synchronized externally.
 - External SRT, WebVTT, ASS, and SSA files can be selected from Tracks. A persisted scoped subtitle-folder grant enables automatic same-basename matching for later video selections; manual selections preserve the current playback position. Media3 subtitle rendering uses Vazirmatn.
 - The document picker accepts normal video MIME types and Matroska types so MKV files are selectable on devices/providers that do not classify MKV as `video/*`.
@@ -24,6 +25,7 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 
 - Android baseline: `minSdk 36`, `targetSdk 36`, and `compileSdk 36` (Android 16 only). Do not add older-Android compatibility branches unless the user explicitly changes this decision.
 - Build a native Kotlin Android application with Jetpack Compose and Media3/ExoPlayer backed by Android `MediaCodec` hardware decoding where available. The initial player disables Media3 decoder fallback and extension renderers; do not add a bundled software-decoder stack without an explicit product decision.
+- Use Media3's `MediaSession` for active foreground system playback integration. Background playback and a persistent media notification require a separate playback-service product decision; do not imply they are currently supported.
 - Optimize and validate primarily against the Xiaomi Pad 7 and the existing Android 16 tablet emulator. Real-device validation is required before declaring playback, decoder, subtitle, or gesture behavior reliable. The initial physical checks succeeded: the Pad 7 selected `c2.qti.avc.decoder` for the 1080p H.264 sample and `c2.qti.hevc.decoder` for the 720p HEVC Main 10 sample, with no dropped frames over each sampled five-second interval.
 - The player should start with MP4 and MKV containers; H.264/AVC and H.265/HEVC playback; multiple audio and subtitle tracks; embedded and external subtitles; and local resume/progress data. Codec and container support is capability-dependent, so unsupported combinations must fail clearly rather than be promised universally.
 - Subtitle rendering must support Persian/RTL text and use Vazirmatn. Source TTF files are kept in `ttf/`; Regular, Medium, SemiBold, and Bold are copied to `app/src/main/res/font/` for the Android app.
@@ -70,4 +72,6 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 
 ## Pending
 
+- Validate the current release candidate on the Xiaomi Pad 7: display stays awake only while playing, immersive/system-bar transitions, media-button behavior, and Persian external-subtitle folder matching/rendering.
 - Collect a small legal test corpus covering MP4/MKV, AVC/H.264 8-bit and 10-bit, HEVC/H.265 (including Main 10), multiple audio tracks, embedded subtitles, and matching external Persian subtitle files.
+- Potential post-`0.0.0` additions, only if real use demonstrates the need: subtitle timing offset, folder-based browsing, and remembered per-video audio/subtitle choices. Keep the player feature-light unless the user promotes one of these.

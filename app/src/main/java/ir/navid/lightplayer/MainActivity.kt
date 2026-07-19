@@ -13,6 +13,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -34,12 +37,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.MediaItem
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.session.MediaSession
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -55,13 +61,35 @@ private const val SUBTITLE_FOLDER_PREFERENCES = "subtitle_settings"
 private const val SUBTITLE_FOLDER_URI_KEY = "subtitle_folder_uri"
 
 class MainActivity : ComponentActivity() {
+    private lateinit var systemBarsController: WindowInsetsControllerCompat
+
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        systemBarsController = WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         setContent {
             MaterialTheme {
-                LightPlayerApp()
+                LightPlayerApp(onSystemBarsVisible = ::setSystemBarsVisible)
             }
+        }
+    }
+
+    private fun setSystemBarsVisible(visible: Boolean) {
+        systemBarsController.systemBarsBehavior = if (visible) {
+            WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        } else {
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        if (visible) {
+            systemBarsController.isAppearanceLightStatusBars = false
+            systemBarsController.isAppearanceLightNavigationBars = false
+            systemBarsController.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            systemBarsController.hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 }
@@ -94,7 +122,7 @@ private data class ExternalSubtitle(
 )
 
 @Composable
-private fun LightPlayerApp() {
+private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     val context = LocalContext.current
     val progressRepository = remember(context.applicationContext) {
         PlaybackProgressRepository(context.applicationContext)
@@ -134,9 +162,13 @@ private fun LightPlayerApp() {
             )
             .build()
             .apply {
+                setAudioAttributes(AudioAttributes.DEFAULT, true)
                 playWhenReady = true
                 setSeekParameters(SeekParameters.CLOSEST_SYNC)
             }
+    }
+    val mediaSession = remember(context, player) {
+        MediaSession.Builder(context, player).build()
     }
     fun progressSnapshot(uriString: String?, displayName: String?): PlaybackProgress? {
         val durationMs = player.duration
@@ -228,11 +260,14 @@ private fun LightPlayerApp() {
             resumeCheckedRequestId = -1
             player.pause()
             player.setMediaItem(
-                Uri.parse(uriString).mediaItemWithExternalSubtitle(externalSubtitle),
+                Uri.parse(uriString).mediaItemWithExternalSubtitle(externalSubtitle, selectedName),
                 requestedStartPositionMs,
             )
             player.prepare()
         }
+    }
+    LaunchedEffect(selectedUriString) {
+        if (selectedUriString == null) onSystemBarsVisible(true)
     }
     LaunchedEffect(hasVideoAccess, libraryRefreshVersion) {
         isLibraryLoading = true
@@ -294,8 +329,9 @@ private fun LightPlayerApp() {
             saveProgress(selectedUriString, selectedName)
         }
     }
-    DisposableEffect(player) {
+    DisposableEffect(player, mediaSession) {
         onDispose {
+            mediaSession.release()
             player.release()
         }
     }
@@ -328,6 +364,7 @@ private fun LightPlayerApp() {
                 fileName = selectedName.orEmpty(),
                 playbackError = playbackError,
                 tracksVersion = tracksVersion,
+                onSystemBarsVisible = onSystemBarsVisible,
                 onOpenLibrary = {
                     saveProgress(selectedUriString, selectedName)
                     player.pause()
@@ -388,8 +425,14 @@ private fun ResumePlaybackDialog(onStartOver: () -> Unit, onResume: () -> Unit) 
 private fun PlaybackProgress.isResumable(): Boolean =
     positionMs >= MINIMUM_RESUME_POSITION_MS && durationMs - positionMs >= RESUME_END_MARGIN_MS
 
-private fun Uri.mediaItemWithExternalSubtitle(externalSubtitle: ExternalSubtitle?): MediaItem {
+private fun Uri.mediaItemWithExternalSubtitle(
+    externalSubtitle: ExternalSubtitle?,
+    displayName: String?,
+): MediaItem {
     val builder = MediaItem.Builder().setUri(this)
+    displayName?.takeIf { it.isNotBlank() }?.let { title ->
+        builder.setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
+    }
     externalSubtitle?.let { subtitle ->
         builder.setSubtitleConfigurations(
             listOf(

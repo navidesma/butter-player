@@ -31,3 +31,13 @@ it should be simple elegant, we can use as many android defaults as we want we d
 - Build a native Kotlin/Jetpack Compose app using Media3/ExoPlayer and Android `MediaCodec` hardware decoding where supported.
 - Optimize and validate on the Xiaomi Pad 7 and the existing Android 16 tablet virtual device. Emulator validation is useful for UI and basic playback, but final decoder, seeking, subtitle, and gesture validation must use the physical tablet.
 - UI work must follow `AI_DESIGN_GUIDELINES.md`. Keep the interface practical, compact, accessible, and Persian/RTL-ready; use Vazirmatn for subtitles when its font asset is added.
+
+## post-0.0.0 candidates
+
+The initial local-player slice is feature complete enough for a `0.0.0` release candidate. Do not expand its scope by default. After real-tablet use, consider only the following targeted additions if they solve an observed problem:
+
+- subtitle timing offset for out-of-sync external files;
+- folder-based browsing when the flat library is insufficient;
+- remembered per-video audio and subtitle choices.
+
+Before treating the release candidate as reliable on the Xiaomi Pad 7, validate its screen-awake rule, immersive/system-bar transitions, media-button behavior, and Persian external-subtitle folder matching/rendering.

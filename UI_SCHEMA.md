@@ -23,10 +23,13 @@ This document covers the Android library, player interaction model, and local re
 
 - Video fills the available window and preserves its aspect ratio; the application does not force orientation.
 - A control overlay appears on entry and after a single tap. It hides automatically while playing.
+- While the overlay is visible, Android's status and navigation bars are visible. When the overlay hides during active playback, both system bars hide for immersive video; Library always restores them.
 - The overlay has one central **Play** or **Pause** action, a concise filename, a timeline, elapsed/duration labels, and one **Tracks** entry point.
 - Timeline dragging keeps the overlay visible, changes the visual position immediately, and seeks only on release using closest-sync seeking to avoid repeated expensive decoder seeks.
 - Double-tap the unobstructed left or right video region to seek backward or forward five seconds. These gesture regions remain active while controls are shown; the central action, track button, and timeline retain touch priority.
 - Hold while playing to temporarily use 2× playback; release restores normal speed.
+- The screen stays awake only while the player is actively playing. Pausing restores controls and lets Android's normal screen timeout apply.
+- The active player exposes a MediaSession for audio focus and system media buttons while the app is open.
 - A concise playback error appears in the control area when the selected file cannot decode.
 
 ## Resume playback
