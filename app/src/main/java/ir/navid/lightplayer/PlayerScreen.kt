@@ -59,12 +59,14 @@ import java.util.Locale
 
 private const val SEEK_INTERVAL_MS = 5_000L
 private const val CONTROL_HIDE_DELAY_MS = 3_500L
+const val EXTERNAL_SUBTITLE_TRACK_KEY = "id:external-subtitle"
 
 private data class TrackOption(
     val trackType: Int,
     val trackGroup: TrackGroup,
     val trackIndex: Int,
     val label: String,
+    val preferenceKey: String,
     val isSelected: Boolean,
 )
 
@@ -103,6 +105,8 @@ fun PlayerScreen(
     onPickExternalSubtitle: () -> Unit,
     onChooseSubtitleFolder: () -> Unit,
     onClearExternalSubtitle: () -> Unit,
+    onTrackSelected: (trackType: Int, trackKey: String) -> Unit,
+    onSubtitlesDisabled: () -> Unit,
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var isSpeedBoostActive by remember { mutableStateOf(false) }
@@ -266,6 +270,8 @@ fun PlayerScreen(
                 onChooseSubtitleFolder()
             },
             onClearExternalSubtitle = onClearExternalSubtitle,
+            onTrackSelected = onTrackSelected,
+            onSubtitlesDisabled = onSubtitlesDisabled,
         )
     }
 }
@@ -409,6 +415,8 @@ private fun TrackSelectionSheet(
     onPickExternalSubtitle: () -> Unit,
     onChooseSubtitleFolder: () -> Unit,
     onClearExternalSubtitle: () -> Unit,
+    onTrackSelected: (trackType: Int, trackKey: String) -> Unit,
+    onSubtitlesDisabled: () -> Unit,
 ) {
     val audioOptions = remember(tracksVersion) { player.trackOptions(C.TRACK_TYPE_AUDIO) }
     val subtitleOptions = remember(tracksVersion) { player.trackOptions(C.TRACK_TYPE_TEXT) }
@@ -426,15 +434,24 @@ private fun TrackSelectionSheet(
                 title = "Audio",
                 options = audioOptions,
                 emptyLabel = "Default audio",
-                onSelect = { player.selectTrack(it) },
+                onSelect = { option ->
+                    player.selectTrack(option)
+                    onTrackSelected(option.trackType, option.preferenceKey)
+                },
             )
             HorizontalDivider()
             TrackSection(
                 title = "Subtitles",
                 options = subtitleOptions,
                 emptyLabel = "No subtitles",
-                onSelect = { player.selectTrack(it) },
-                onDisable = { player.disableSubtitles() },
+                onSelect = { option ->
+                    player.selectTrack(option)
+                    onTrackSelected(option.trackType, option.preferenceKey)
+                },
+                onDisable = {
+                    player.disableSubtitles()
+                    onSubtitlesDisabled()
+                },
             )
             HorizontalDivider()
             ExternalSubtitleSection(
@@ -518,6 +535,7 @@ private fun ExoPlayer.trackOptions(trackType: Int): List<TrackOption> =
                         trackGroup = group.mediaTrackGroup,
                         trackIndex = trackIndex,
                         label = format.trackLabel(trackType, trackIndex),
+                        preferenceKey = format.trackPreferenceKey(),
                         isSelected = group.isTrackSelected(trackIndex),
                     )
                 }
@@ -529,6 +547,28 @@ private fun ExoPlayer.selectTrack(option: TrackOption) {
         .setTrackTypeDisabled(option.trackType, false)
         .setOverrideForType(TrackSelectionOverride(option.trackGroup, option.trackIndex))
         .build()
+}
+
+fun ExoPlayer.restoreTrackPreferences(preferences: TrackPreferences) {
+    val builder = trackSelectionParameters.buildUpon()
+    trackOptions(C.TRACK_TYPE_AUDIO)
+        .firstOrNull { it.preferenceKey == preferences.audioTrackKey }
+        ?.let { option ->
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            builder.setOverrideForType(TrackSelectionOverride(option.trackGroup, option.trackIndex))
+        }
+
+    when {
+        preferences.subtitlesDisabled -> builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        preferences.subtitleTrackKey != null -> trackOptions(C.TRACK_TYPE_TEXT)
+            .firstOrNull { it.preferenceKey == preferences.subtitleTrackKey }
+            ?.let { option ->
+                builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                builder.setOverrideForType(TrackSelectionOverride(option.trackGroup, option.trackIndex))
+            }
+    }
+
+    trackSelectionParameters = builder.build()
 }
 
 fun ExoPlayer.selectExternalSubtitle() {
@@ -570,6 +610,16 @@ private fun Format.trackLabel(trackType: Int, trackIndex: Int): String =
             }
         }
         ?: if (trackType == C.TRACK_TYPE_AUDIO) "Audio ${trackIndex + 1}" else "Subtitle ${trackIndex + 1}"
+
+private fun Format.trackPreferenceKey(): String =
+    id?.let { trackId -> "id:$trackId" }
+        ?: listOf(
+            sampleMimeType.orEmpty(),
+            language.orEmpty(),
+            label.orEmpty(),
+            channelCount.toString(),
+            bitrate.toString(),
+        ).joinToString(separator = "\u001F")
 
 fun formatTime(timeMs: Long): String {
     val totalSeconds = (timeMs / 1_000).coerceAtLeast(0L)

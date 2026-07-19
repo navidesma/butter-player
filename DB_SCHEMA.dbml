@@ -1,4 +1,4 @@
-// Local Room persistence schema for Light Player. Covers app-owned playback state only; it omits media files, document-provider metadata, and future library data.
+// Local Room persistence schema for Light Player. Covers app-owned playback progress and track choices only; it omits media files and document-provider metadata.
 
 Table playback_progress {
   uri varchar [pk, note: 'Persisted Android document URI']
@@ -6,4 +6,13 @@ Table playback_progress {
   position_ms bigint [not null]
   duration_ms bigint [not null]
   last_played_at_epoch_ms bigint [not null]
+}
+
+Table track_preferences {
+  uri varchar [pk, note: 'Stable Android document URI; same key as playback_progress']
+  audio_track_key varchar [note: 'Selected audio Format ID, with a deterministic format fallback']
+  subtitle_track_key varchar [note: 'Selected embedded or persisted external subtitle track key']
+  subtitles_disabled boolean [not null, note: 'Explicit No subtitles selection']
+  external_subtitle_uri varchar [note: 'Persisted URI for a manually selected external subtitle']
+  external_subtitle_name varchar [note: 'Display name for the persisted external subtitle']
 }

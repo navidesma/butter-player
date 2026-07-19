@@ -120,11 +120,22 @@ private data class ExternalSubtitle(
     val displayName: String,
 )
 
+private fun TrackPreferences.externalSubtitle(): ExternalSubtitle? =
+    externalSubtitleUri?.let { uriString ->
+        ExternalSubtitle(uriString, externalSubtitleName.orEmpty())
+    }
+
+private fun TrackPreferences.hasSubtitleChoice(): Boolean =
+    subtitlesDisabled || subtitleTrackKey != null
+
 @Composable
 private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     val context = LocalContext.current
     val progressRepository = remember(context.applicationContext) {
         PlaybackProgressRepository(context.applicationContext)
+    }
+    val trackPreferencesRepository = remember(context.applicationContext) {
+        TrackPreferencesRepository(context.applicationContext)
     }
     val subtitlePreferences = remember(context.applicationContext) {
         context.applicationContext.getSharedPreferences(SUBTITLE_FOLDER_PREFERENCES, Context.MODE_PRIVATE)
@@ -136,6 +147,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     var selectedUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
     var externalSubtitle by remember { mutableStateOf<ExternalSubtitle?>(null) }
+    var currentTrackPreferences by remember { mutableStateOf<TrackPreferences?>(null) }
     var subtitleFolderUriString by remember {
         mutableStateOf(subtitlePreferences.getString(SUBTITLE_FOLDER_URI_KEY, null))
     }
@@ -148,6 +160,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     var playerStateVersion by remember { mutableIntStateOf(0) }
     var resumeCheckedRequestId by remember { mutableIntStateOf(-1) }
     var resumeStartOverRequestId by remember { mutableIntStateOf(0) }
+    var appliedTrackPreferencesRequestId by remember { mutableIntStateOf(-1) }
     var hasVideoAccess by remember {
         mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED)
     }
@@ -201,6 +214,22 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         mediaRequestId += 1
     }
 
+    fun updateTrackPreferences(transform: (TrackPreferences) -> TrackPreferences) {
+        val uriString = selectedUriString ?: return
+        val updated = transform(
+            currentTrackPreferences ?: TrackPreferences(
+                uri = uriString,
+                audioTrackKey = null,
+                subtitleTrackKey = null,
+                subtitlesDisabled = false,
+                externalSubtitleUri = null,
+                externalSubtitleName = null,
+            ),
+        )
+        currentTrackPreferences = updated
+        scope.launch { trackPreferencesRepository.save(updated) }
+    }
+
     fun selectVideo(uriString: String, displayName: String?) {
         saveProgress(selectedUriString, selectedName)
         val requestId = videoSelectionRequestId + 1
@@ -208,14 +237,17 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         selectedUriString = uriString
         selectedName = displayName
         externalSubtitle = null
+        currentTrackPreferences = null
         requestedStartPositionMs = 0L
         shouldResumeSavedPosition = true
         scope.launch {
+            val savedTrackPreferences = trackPreferencesRepository.find(uriString)
             val matchedSubtitle = withContext(Dispatchers.IO) {
                 context.findMatchingSubtitle(subtitleFolderUriString, displayName)
             }
             if (requestId == videoSelectionRequestId && selectedUriString == uriString) {
-                externalSubtitle = matchedSubtitle
+                currentTrackPreferences = savedTrackPreferences
+                externalSubtitle = savedTrackPreferences?.externalSubtitle() ?: matchedSubtitle
                 mediaRequestId += 1
             }
         }
@@ -238,8 +270,17 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     val pickExternalSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             context.persistReadPermission(uri)
+            val subtitle = ExternalSubtitle(uri.toString(), context.displayName(uri).orEmpty())
+            updateTrackPreferences { preferences ->
+                preferences.copy(
+                    subtitleTrackKey = EXTERNAL_SUBTITLE_TRACK_KEY,
+                    subtitlesDisabled = false,
+                    externalSubtitleUri = subtitle.uriString,
+                    externalSubtitleName = subtitle.displayName,
+                )
+            }
             reloadWithExternalSubtitle(
-                subtitle = ExternalSubtitle(uri.toString(), context.displayName(uri).orEmpty()),
+                subtitle = subtitle,
                 startPositionMs = player.currentPosition,
             )
         }
@@ -267,6 +308,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         selectedUriString?.let { uriString ->
             playbackError = null
             resumeCheckedRequestId = -1
+            appliedTrackPreferencesRequestId = -1
             player.pause()
             player.setMediaItem(
                 Uri.parse(uriString).mediaItemWithExternalSubtitle(externalSubtitle, selectedName),
@@ -325,7 +367,15 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
             }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                if (externalSubtitle != null) player.selectExternalSubtitle()
+                if (appliedTrackPreferencesRequestId != mediaRequestId) {
+                    currentTrackPreferences?.let { preferences ->
+                        player.restoreTrackPreferences(preferences)
+                    }
+                    if (externalSubtitle != null && currentTrackPreferences?.hasSubtitleChoice() != true) {
+                        player.selectExternalSubtitle()
+                    }
+                    appliedTrackPreferencesRequestId = mediaRequestId
+                }
                 tracksVersion += 1
             }
 
@@ -404,7 +454,32 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
                 onChooseSubtitleFolder = { chooseSubtitleFolder.launch(null) },
                 onClearExternalSubtitle = {
                     if (externalSubtitle != null) {
+                        updateTrackPreferences { preferences ->
+                            preferences.copy(
+                                subtitleTrackKey = null,
+                                subtitlesDisabled = false,
+                                externalSubtitleUri = null,
+                                externalSubtitleName = null,
+                            )
+                        }
                         reloadWithExternalSubtitle(null, player.currentPosition)
+                    }
+                },
+                onTrackSelected = { trackType, trackKey ->
+                    updateTrackPreferences { preferences ->
+                        when (trackType) {
+                            C.TRACK_TYPE_AUDIO -> preferences.copy(audioTrackKey = trackKey)
+                            C.TRACK_TYPE_TEXT -> preferences.copy(
+                                subtitleTrackKey = trackKey,
+                                subtitlesDisabled = false,
+                            )
+                            else -> preferences
+                        }
+                    }
+                },
+                onSubtitlesDisabled = {
+                    updateTrackPreferences { preferences ->
+                        preferences.copy(subtitleTrackKey = null, subtitlesDisabled = true)
                     }
                 },
             )

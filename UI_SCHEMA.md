@@ -44,6 +44,7 @@ This document covers the Android library, player interaction model, and local re
 
 - **Tracks** opens one bottom sheet with audio and subtitle choices.
 - One audio track can be active. Subtitle tracks can be selected or disabled.
+- The selected audio track and subtitle choice are restored per video URI. This includes **No subtitles** and a manually picked external subtitle whose persisted Android URI remains available; if a remembered embedded track no longer exists, playback uses the media default instead.
 - Track labels prefer embedded labels, then language, then a short numbered fallback.
 - The same sheet provides **Pick subtitle** for SRT, WebVTT, ASS, and SSA files; the selected file is attached at the current playback position and selected over an embedded default subtitle.
 - **Choose subtitle folder** retains a scoped folder grant. When a later video has the same basename as a supported subtitle in that folder, the external subtitle is attached automatically.
