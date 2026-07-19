@@ -15,7 +15,7 @@ Current development version: `0.0.0`.
 - Shows the system's embedded subtitle rendering and a concise playback error if decoding fails.
 - Supports external SRT, WebVTT, ASS, and SSA subtitles through the Tracks sheet. A subtitle folder can be retained for automatic same-name matching under Android scoped storage.
 - Uses a compact custom playback overlay with play/pause, release-to-seek timeline scrubbing that remains visible while held, five-second double-tap seeking, hold-for-2× playback, and embedded track selection.
-- Keeps the screen awake only during active playback. Video uses immersive system bars while controls are hidden; tapping to reveal controls also reveals the status and navigation bars. Library keeps both bars visible.
+- Keeps the screen awake only during active playback. Video uses immersive system bars while controls are hidden; tapping to reveal controls also reveals safely inset status and navigation bars. Library keeps both bars visible without overlapping its header.
 - Uses an active MediaSession for audio focus and system media-button control while the app is open.
 - Saves local playback progress every five seconds and when playback pauses or a new file is chosen. Reopening a sufficiently watched document offers **Resume** or **Start over**.
 - Uses Vazirmatn for Media3 subtitle rendering, including external subtitles.
@@ -44,7 +44,7 @@ The same emulator was used to verify local resume persistence: after H.264 playb
 
 The same emulator failed the 10-bit HEVC sample in `c2.goldfish.hevc.decoder`. This is an AVD codec limitation, not evidence about the Xiaomi Pad 7. The remaining audio-track, external-subtitle, seeking, and gesture checks were later confirmed on the physical tablet.
 
-The emulator accepted the provided SRT through the new subtitle picker, reloaded the active video at its current position, and exposed the file as a Media3 text track. Final Persian subtitle appearance and timing validation remain a physical-device task.
+The emulator accepted the provided SRT through the new subtitle picker, reloaded the active video at its current position, and exposed the file as a Media3 text track. Persian subtitle appearance and automatic same-name folder matching were later confirmed on the physical tablet.
 
 Physical Xiaomi Pad 7 validation on Android 16 succeeded for the current playback slice:
 
@@ -54,10 +54,10 @@ Physical Xiaomi Pad 7 validation on Android 16 succeeded for the current playbac
 
 The same physical device was used to open the player-control overlay, list embedded audio and subtitle tracks, and verify right-side double-tap seeking while the overlay remained visible.
 
-The remaining Pad 7 interaction checks passed: embedded subtitle selection, matching external SRT selection, audio-track switching, release-to-seek timeline scrubbing, five-second double-tap seeking, and hold-for-2× playback.
+The remaining Pad 7 interaction checks passed: embedded subtitle selection, matching external SRT selection, persisted-folder automatic matching and Persian rendering, audio-track switching, release-to-seek timeline scrubbing, five-second double-tap seeking, and hold-for-2× playback. The display stayed awake only during active playback; immersive/system-bar transitions and MediaSession media-button pause/resume also passed.
 
 ## Next considerations
 
-The current slice is intentionally feature-light and is a `0.0.0` release candidate. The next validation pass on the Xiaomi Pad 7 covers the screen-awake rule, immersive/status-navigation-bar transitions, MediaSession media buttons, and Persian external-subtitle folder matching/rendering.
+The current slice is intentionally feature-light and is a validated `0.0.0` release candidate on the Xiaomi Pad 7.
 
 Possible follow-up features are subtitle timing offset, folder-based browsing, and remembered per-video audio/subtitle choices. They are not committed scope; choose them only after normal use exposes a real need.
