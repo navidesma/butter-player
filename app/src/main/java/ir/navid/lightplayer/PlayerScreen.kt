@@ -86,7 +86,7 @@ fun PlayerScreen(
     fileName: String,
     playbackError: String?,
     tracksVersion: Int,
-    onOpenAnother: () -> Unit,
+    onOpenLibrary: () -> Unit,
     externalSubtitleName: String?,
     hasSubtitleFolder: Boolean,
     onPickExternalSubtitle: () -> Unit,
@@ -194,6 +194,7 @@ fun PlayerScreen(
                     isScrubbing = false
                     controlsVisible = true
                 },
+                onOpenLibrary = onOpenLibrary,
                 onShowTracks = { isTrackSheetVisible = true },
             )
         }
@@ -272,13 +273,17 @@ private fun PlayerControls(
     onTogglePlayback: () -> Unit,
     onScrub: (Long) -> Unit,
     onScrubFinished: () -> Unit,
+    onOpenLibrary: () -> Unit,
     onShowTracks: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = onOpenLibrary) {
+                Text("Library")
+            }
             TextButton(onClick = onShowTracks) {
                 Text("Tracks")
             }
@@ -493,7 +498,7 @@ private fun Format.trackLabel(trackType: Int, trackIndex: Int): String =
         }
         ?: if (trackType == C.TRACK_TYPE_AUDIO) "Audio ${trackIndex + 1}" else "Subtitle ${trackIndex + 1}"
 
-private fun formatTime(timeMs: Long): String {
+fun formatTime(timeMs: Long): String {
     val totalSeconds = (timeMs / 1_000).coerceAtLeast(0L)
     val hours = totalSeconds / 3_600
     val minutes = (totalSeconds % 3_600) / 60

@@ -9,7 +9,7 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 ## Current state
 
 - An Android application module exists and builds as a debug APK.
-- The initial playback slice opens a local document, uses Media3/ExoPlayer over the platform `MediaCodec` stack, renders video through `PlayerView`, and displays embedded subtitles supplied by the selected video.
+- The app opens to a scoped-storage `MediaStore` library with last-played and progress information; the document picker remains available for individual files. Playback uses Media3/ExoPlayer over the platform `MediaCodec` stack, renders video through `PlayerView`, and displays embedded subtitles supplied by the selected video.
 - The player core provides a compact custom overlay: play/pause, closest-sync release-to-seek timeline scrubbing, five-second double-tap seeking, hold-for-2× playback, and a bottom sheet for embedded audio/subtitle selection.
 - Playback progress is stored locally in Room. Reopening a partially watched document offers a concise Resume/Start over choice; data is keyed by the persisted document URI and is not synchronized externally.
 - External SRT, WebVTT, ASS, and SSA files can be selected from Tracks. A persisted scoped subtitle-folder grant enables automatic same-basename matching for later video selections; manual selections preserve the current playback position. Media3 subtitle rendering uses Vazirmatn.
@@ -61,12 +61,12 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 - The `Pixel_Tablet` Android 16 AVD successfully played the 1080p H.264 MKV sample with embedded subtitles using `c2.goldfish.h264.decoder`. Its 10-bit HEVC playback failed in `c2.goldfish.hevc.decoder`; treat this as an emulator limitation and do not use it to assess the Xiaomi Pad 7.
 - The `Pixel_Tablet` Android 16 AVD also saved H.264 progress, showed the resume prompt after a force-stop and reopening the same document, and restored the saved position after **Resume**.
 - The `Pixel_Tablet` Android 16 AVD accepted the supplied SRT in the external-subtitle picker, reloaded the H.264 video at its current position, and exposed the file as a selectable Media3 text track. The folder-match and Persian subtitle-rendering paths still need physical-tablet validation.
-- The physical Xiaomi Pad 7 (model `2410CRP4CG`, Android 16) successfully played the 1080p H.264 sample through `c2.qti.avc.decoder` and the 720p HEVC Main 10 sample through `c2.qti.hevc.decoder`, with zero dropped video frames during each five-second sampled interval.
+- The physical Xiaomi Pad 7 (model `2410CRP4CG`, Android 16) successfully granted library media access, scanned its local MKV collection, saved/returned progress through **Last played**, and played a 720p HEVC item through `c2.qti.hevc.decoder` with zero dropped video frames during a five-second sampled interval. Earlier physical testing also confirmed the 1080p H.264 sample through `c2.qti.avc.decoder` and a 720p HEVC Main 10 sample through `c2.qti.hevc.decoder`.
 - On the physical Pad 7, the player-control overlay displayed correctly, the track sheet listed the embedded audio/subtitle choices, and a right-side double tap advanced playback while the overlay remained visible. Hold-to-play at 2× and timeline scrubbing remain to be manually verified.
 - Put local playback samples in the ignored `test-media/` directory. Do not commit media files, subtitles, screenshots containing personal information, or codec-test artifacts.
 
 ## Pending
 
-- Define the initial library flow before implementing it.
 - Collect a small legal test corpus covering MP4/MKV, AVC/H.264 8-bit and 10-bit, HEVC/H.265 (including Main 10), multiple audio tracks, embedded subtitles, and matching external Persian subtitle files.
 - Manually validate hold-to-play at 2×, timeline scrubbing, track switching, external subtitle selection/folder matching, Persian subtitle rendering, and the remaining gesture matrix on the Xiaomi Pad 7; the emulator cannot validate its HEVC Main 10 hardware path.
+- Reconfirm player-control touch priority on the Xiaomi Pad 7 after the library change: ADB-injected taps on the visible **Play/Pause** and **Tracks** controls did not action while the player gesture layer did receive taps. This needs a direct-touch check before treating the track/gesture matrix as validated.

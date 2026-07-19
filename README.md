@@ -4,6 +4,7 @@ An Android 16-only, local-first tablet video player. The initial target is the X
 
 ## Current slice
 
+- Opens to a local library that reads Android `MediaStore` videos after the user grants scoped video-media access. It shows a last-played entry and watch progress; the document picker remains available for files outside that library.
 - Opens local video files with the Android system document picker.
 - Accepts standard video types plus Matroska document types, allowing MKV selection.
 - Plays through the platform decoder stack with Media3 decoder fallback and extensions disabled.
@@ -39,6 +40,7 @@ The emulator accepted the provided SRT through the new subtitle picker, reloaded
 
 Physical Xiaomi Pad 7 validation on Android 16 succeeded for the current playback slice:
 
+- The library requested scoped video access, scanned the tablet's local MKV collection, and saved a played item into **Last played** after returning from playback.
 - 1080p H.264/AVC MKV used `c2.qti.avc.decoder` and rendered 110 frames over the sampled five-second interval with zero drops.
 - 720p 10-bit HEVC Main 10 MKV used `c2.qti.hevc.decoder` and rendered 108 frames over the sampled five-second interval with zero drops.
 

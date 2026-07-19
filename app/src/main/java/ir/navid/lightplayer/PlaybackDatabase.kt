@@ -27,6 +27,10 @@ interface PlaybackProgressDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(progress: PlaybackProgress)
+
+    @Query("SELECT * FROM playback_progress ORDER BY lastPlayedAtEpochMs DESC")
+    suspend fun all(): List<PlaybackProgress>
+
 }
 
 @Database(entities = [PlaybackProgress::class], version = 1, exportSchema = false)
@@ -53,4 +57,7 @@ class PlaybackProgressRepository(context: Context) {
     suspend fun find(uri: String): PlaybackProgress? = dao.find(uri)
 
     suspend fun save(progress: PlaybackProgress) = dao.upsert(progress)
+
+    suspend fun all(): List<PlaybackProgress> = dao.all()
+
 }

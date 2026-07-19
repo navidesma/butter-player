@@ -1,11 +1,14 @@
 package ir.navid.lightplayer
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.media.MediaCodecList
 import android.net.Uri
+import android.content.pm.PackageManager
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -115,6 +118,13 @@ private fun LightPlayerApp() {
     var playerStateVersion by remember { mutableIntStateOf(0) }
     var resumeCheckedRequestId by remember { mutableIntStateOf(-1) }
     var pendingResume by remember { mutableStateOf<PlaybackProgress?>(null) }
+    var hasVideoAccess by remember {
+        mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED)
+    }
+    var libraryVideos by remember { mutableStateOf<List<LibraryVideo>>(emptyList()) }
+    var mostRecentProgress by remember { mutableStateOf<PlaybackProgress?>(null) }
+    var isLibraryLoading by remember { mutableStateOf(hasVideoAccess) }
+    var libraryRefreshVersion by remember { mutableIntStateOf(0) }
     val player = remember(context) {
         ExoPlayer.Builder(context)
             .setRenderersFactory(
@@ -154,29 +164,34 @@ private fun LightPlayerApp() {
         mediaRequestId += 1
     }
 
-    val openVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            saveProgress(selectedUriString, selectedName)
-            context.persistReadPermission(uri)
-            val uriString = uri.toString()
-            val displayName = context.displayName(uri)
-            val requestId = videoSelectionRequestId + 1
-            videoSelectionRequestId = requestId
-            selectedUriString = uriString
-            selectedName = displayName
-            externalSubtitle = null
-            requestedStartPositionMs = 0L
-            shouldOfferResume = true
-            scope.launch {
-                val matchedSubtitle = withContext(Dispatchers.IO) {
-                    context.findMatchingSubtitle(subtitleFolderUriString, displayName)
-                }
-                if (requestId == videoSelectionRequestId && selectedUriString == uriString) {
-                    externalSubtitle = matchedSubtitle
-                    mediaRequestId += 1
-                }
+    fun selectVideo(uriString: String, displayName: String?) {
+        saveProgress(selectedUriString, selectedName)
+        val requestId = videoSelectionRequestId + 1
+        videoSelectionRequestId = requestId
+        selectedUriString = uriString
+        selectedName = displayName
+        externalSubtitle = null
+        requestedStartPositionMs = 0L
+        shouldOfferResume = true
+        scope.launch {
+            val matchedSubtitle = withContext(Dispatchers.IO) {
+                context.findMatchingSubtitle(subtitleFolderUriString, displayName)
+            }
+            if (requestId == videoSelectionRequestId && selectedUriString == uriString) {
+                externalSubtitle = matchedSubtitle
+                mediaRequestId += 1
             }
         }
+    }
+
+    val openVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            context.persistReadPermission(uri)
+            selectVideo(uri.toString(), context.displayName(uri))
+        }
+    }
+    val requestVideoAccess = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasVideoAccess = granted
     }
     val pickExternalSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -218,6 +233,19 @@ private fun LightPlayerApp() {
             )
             player.prepare()
         }
+    }
+    LaunchedEffect(hasVideoAccess, libraryRefreshVersion) {
+        isLibraryLoading = true
+        val savedProgress = progressRepository.all()
+        mostRecentProgress = savedProgress.firstOrNull()
+        if (!hasVideoAccess) {
+            isLibraryLoading = false
+            libraryVideos = emptyList()
+            return@LaunchedEffect
+        }
+
+        libraryVideos = context.libraryVideos(savedProgress)
+        isLibraryLoading = false
     }
     LaunchedEffect(player, selectedUriString, selectedName) {
         while (isActive) {
@@ -272,11 +300,26 @@ private fun LightPlayerApp() {
         }
     }
 
+    BackHandler(enabled = selectedUriString != null) {
+        saveProgress(selectedUriString, selectedName)
+        player.pause()
+        selectedUriString = null
+        selectedName = null
+        externalSubtitle = null
+        pendingResume = null
+        libraryRefreshVersion += 1
+    }
+
     Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
         if (selectedUriString == null) {
-            EmptyPlayerState(
-                hardwareSupport = context.hardwareVideoSupport(),
+            LibraryScreen(
+                videos = libraryVideos,
+                mostRecent = mostRecentProgress,
+                isLoading = isLibraryLoading,
+                hasVideoAccess = hasVideoAccess,
+                onRequestVideoAccess = { requestVideoAccess.launch(Manifest.permission.READ_MEDIA_VIDEO) },
                 onOpenVideo = { openVideo.launch(ACCEPTED_VIDEO_MIME_TYPES) },
+                onSelectVideo = { uriString, displayName -> selectVideo(uriString, displayName) },
             )
         } else {
             PlayerScreen(
@@ -284,7 +327,15 @@ private fun LightPlayerApp() {
                 fileName = selectedName.orEmpty(),
                 playbackError = playbackError,
                 tracksVersion = tracksVersion,
-                onOpenAnother = { openVideo.launch(ACCEPTED_VIDEO_MIME_TYPES) },
+                onOpenLibrary = {
+                    saveProgress(selectedUriString, selectedName)
+                    player.pause()
+                    selectedUriString = null
+                    selectedName = null
+                    externalSubtitle = null
+                    pendingResume = null
+                    libraryRefreshVersion += 1
+                },
                 externalSubtitleName = externalSubtitle?.displayName,
                 hasSubtitleFolder = subtitleFolderUriString != null,
                 onPickExternalSubtitle = { pickExternalSubtitle.launch(ACCEPTED_SUBTITLE_MIME_TYPES) },

@@ -1,6 +1,14 @@
 # Light Player UI Schema
 
-This document covers the current Android player interaction model and local resume prompt. It does not cover the future video library, resume history, or settings screens.
+This document covers the Android library, player interaction model, and local resume prompt. It does not cover settings screens.
+
+## Library
+
+- The application opens to **Library**. It requests Android's scoped video-media access only when the user chooses to browse the device.
+- With access, it reads videos from `MediaStore` and lists them by most recently modified. Each row shows its filename, duration, and watched percentage/progress bar when local progress exists.
+- **Last played** appears above the library when a saved playback record exists, including document-picker selections retained through their persisted URI grant.
+- **Open video** always opens the Android document picker and remains available when access is denied or no media is found.
+- Selecting a video opens the existing player. The labelled **Library** control and Android Back return to the list after saving the current position.
 
 ## Entry state
 
