@@ -69,4 +69,3 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 
 - Collect a small legal test corpus covering MP4/MKV, AVC/H.264 8-bit and 10-bit, HEVC/H.265 (including Main 10), multiple audio tracks, embedded subtitles, and matching external Persian subtitle files.
 - Manually validate hold-to-play at 2×, timeline scrubbing, track switching, external subtitle selection/folder matching, Persian subtitle rendering, and the remaining gesture matrix on the Xiaomi Pad 7; the emulator cannot validate its HEVC Main 10 hardware path.
-- Reconfirm player-control touch priority on the Xiaomi Pad 7 after the library change: ADB-injected taps on the visible **Play/Pause** and **Tracks** controls did not action while the player gesture layer did receive taps. This needs a direct-touch check before treating the track/gesture matrix as validated.
