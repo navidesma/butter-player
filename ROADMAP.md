@@ -37,7 +37,6 @@ it should be simple elegant, we can use as many android defaults as we want we d
 The initial local-player slice is feature complete enough for a `0.0.0` release candidate. Do not expand its scope by default. After real-tablet use, consider only the following targeted additions if they solve an observed problem:
 
 - subtitle timing offset for out-of-sync external files;
-- folder-based browsing when the flat library is insufficient;
 - remembered per-video audio and subtitle choices.
 
 Before treating the release candidate as reliable on the Xiaomi Pad 7, validate its screen-awake rule, immersive/system-bar transitions, media-button behavior, and Persian external-subtitle folder matching/rendering.

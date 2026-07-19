@@ -57,9 +57,16 @@ import java.util.Locale
 data class LibraryVideo(
     val uriString: String,
     val displayName: String,
+    val relativePath: String,
     val durationMs: Long,
     val modifiedAtEpochMs: Long,
     val progress: PlaybackProgress?,
+)
+
+private data class LibraryFolder(
+    val path: String,
+    val displayName: String,
+    val videoCount: Int,
 )
 
 private enum class LibrarySort(val label: String) {
@@ -108,9 +115,12 @@ fun LibraryScreen(
     mostRecent: PlaybackProgress?,
     isLoading: Boolean,
     hasVideoAccess: Boolean,
+    currentFolderPath: String,
     onRequestVideoAccess: () -> Unit,
     onRefresh: () -> Unit,
     onOpenVideo: () -> Unit,
+    onOpenFolder: (String) -> Unit,
+    onOpenParentFolder: () -> Unit,
     onSelectVideo: (uriString: String, displayName: String) -> Unit,
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -118,14 +128,22 @@ fun LibraryScreen(
     var isSortMenuVisible by remember { mutableStateOf(false) }
     val selectedSort = LibrarySort.valueOf(selectedSortName)
     val trimmedSearchQuery = searchQuery.trim()
+    val visibleVideos = remember(videos, currentFolderPath) {
+        videos.filter { it.relativePath == currentFolderPath }
+    }
+    val childFolders = remember(videos, currentFolderPath) {
+        videos.childFoldersAt(currentFolderPath)
+    }
     val isFiltering = hasVideoAccess && trimmedSearchQuery.isNotEmpty()
     val matchesSearch = remember(trimmedSearchQuery) {
         { displayName: String ->
             trimmedSearchQuery.isEmpty() || displayName.contains(trimmedSearchQuery, ignoreCase = true)
         }
     }
-    val filteredVideos = if (isFiltering) videos.filter { matchesSearch(it.displayName) } else videos
-    val filteredMostRecent = if (isFiltering) mostRecent?.takeIf { matchesSearch(it.displayName) } else mostRecent
+    val filteredVideos = if (isFiltering) visibleVideos.filter { matchesSearch(it.displayName) } else visibleVideos
+    val filteredMostRecent = mostRecent?.takeIf { progress ->
+        visibleVideos.any { it.uriString == progress.uri } && (!isFiltering || matchesSearch(progress.displayName))
+    }
     val sortedVideos = remember(filteredVideos, selectedSort) {
         when (selectedSort) {
             LibrarySort.NEWEST -> filteredVideos.sortedByDescending { it.modifiedAtEpochMs }
@@ -148,22 +166,24 @@ fun LibraryScreen(
         ) {
             Text("Library", style = MaterialTheme.typography.headlineMedium, color = Color.White)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box {
-                    TextButton(onClick = { isSortMenuVisible = true }) {
-                        Text("Sort: ${selectedSort.label}")
-                    }
-                    DropdownMenu(
-                        expanded = isSortMenuVisible,
-                        onDismissRequest = { isSortMenuVisible = false },
-                    ) {
-                        LibrarySort.values().forEach { sort ->
-                            DropdownMenuItem(
-                                text = { Text(if (sort == selectedSort) "• ${sort.label}" else sort.label) },
-                                onClick = {
-                                    selectedSortName = sort.name
-                                    isSortMenuVisible = false
-                                },
-                            )
+                if (hasVideoAccess && visibleVideos.isNotEmpty()) {
+                    Box {
+                        TextButton(onClick = { isSortMenuVisible = true }) {
+                            Text("Sort: ${selectedSort.label}")
+                        }
+                        DropdownMenu(
+                            expanded = isSortMenuVisible,
+                            onDismissRequest = { isSortMenuVisible = false },
+                        ) {
+                            LibrarySort.values().forEach { sort ->
+                                DropdownMenuItem(
+                                    text = { Text(if (sort == selectedSort) "• ${sort.label}" else sort.label) },
+                                    onClick = {
+                                        selectedSortName = sort.name
+                                        isSortMenuVisible = false
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -176,7 +196,7 @@ fun LibraryScreen(
             }
         }
 
-        if (hasVideoAccess && videos.isNotEmpty()) {
+        if (hasVideoAccess && visibleVideos.isNotEmpty()) {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -200,11 +220,21 @@ fun LibraryScreen(
             !hasVideoAccess && mostRecent == null -> LibraryPermissionState(onRequestVideoAccess)
             videos.isEmpty() && mostRecent == null -> EmptyLibrary()
             else -> LibraryList(
+                currentFolderPath = currentFolderPath,
+                childFolders = childFolders,
                 videos = sortedVideos,
                 mostRecent = filteredMostRecent,
                 hasVideoAccess = hasVideoAccess,
                 isFiltering = isFiltering,
                 onRequestVideoAccess = onRequestVideoAccess,
+                onOpenFolder = { path ->
+                    searchQuery = ""
+                    onOpenFolder(path)
+                },
+                onOpenParentFolder = {
+                    searchQuery = ""
+                    onOpenParentFolder()
+                },
                 onSelectVideo = onSelectVideo,
             )
         }
@@ -250,11 +280,15 @@ private fun EmptyLibrary() {
 
 @Composable
 private fun LibraryList(
+    currentFolderPath: String,
+    childFolders: List<LibraryFolder>,
     videos: List<LibraryVideo>,
     mostRecent: PlaybackProgress?,
     hasVideoAccess: Boolean,
     isFiltering: Boolean,
     onRequestVideoAccess: () -> Unit,
+    onOpenFolder: (String) -> Unit,
+    onOpenParentFolder: () -> Unit,
     onSelectVideo: (uriString: String, displayName: String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -262,25 +296,22 @@ private fun LibraryList(
         VideoThumbnailLoader(context.applicationContext)
     }
     LazyColumn(modifier = Modifier.fillMaxSize()) {
-        if (isFiltering && videos.isEmpty() && mostRecent == null) {
+        if (currentFolderPath.isNotEmpty()) {
+            item {
+                TextButton(onClick = onOpenParentFolder) {
+                    Text("Up")
+                }
+                Text(
+                    currentFolderPath.substringAfterLast('/'),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                )
+            }
+        }
+        if (isFiltering && videos.isEmpty()) {
             item {
                 Spacer(modifier = Modifier.height(24.dp))
                 Text("No matching videos", style = MaterialTheme.typography.titleMedium, color = Color.White)
-            }
-        }
-        mostRecent?.let { progress ->
-            item {
-                Spacer(modifier = Modifier.height(20.dp))
-                Text("Last played", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                VideoRow(
-                    uriString = progress.uri,
-                    displayName = progress.displayName,
-                    durationMs = progress.durationMs,
-                    progress = progress,
-                    thumbnailLoader = thumbnailLoader,
-                    onClick = { onSelectVideo(progress.uri, progress.displayName) },
-                )
-                HorizontalDivider()
             }
         }
         if (!hasVideoAccess) {
@@ -291,9 +322,21 @@ private fun LibraryList(
                 }
             }
         } else {
-            item {
-                Spacer(modifier = Modifier.height(20.dp))
-                Text("Videos", style = MaterialTheme.typography.titleMedium, color = Color.White)
+            if (childFolders.isNotEmpty()) {
+                item {
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Text("Folders", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                }
+                items(childFolders, key = { it.path }) { folder ->
+                    FolderRow(folder = folder, onClick = { onOpenFolder(folder.path) })
+                    HorizontalDivider()
+                }
+            }
+            if (videos.isNotEmpty()) {
+                item {
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Text("Videos", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                }
             }
             items(videos, key = { it.uriString }) { video ->
                 VideoRow(
@@ -302,6 +345,7 @@ private fun LibraryList(
                     durationMs = video.durationMs,
                     progress = video.progress,
                     thumbnailLoader = thumbnailLoader,
+                    isLastPlayed = video.uriString == mostRecent?.uri,
                     onClick = { onSelectVideo(video.uriString, video.displayName) },
                 )
                 HorizontalDivider()
@@ -312,12 +356,33 @@ private fun LibraryList(
 }
 
 @Composable
+private fun FolderRow(folder: LibraryFolder, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(folder.displayName, style = MaterialTheme.typography.titleSmall, color = Color.White)
+            Text(
+                "${folder.videoCount} ${if (folder.videoCount == 1) "video" else "videos"}",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.LightGray,
+            )
+        }
+    }
+}
+
+@Composable
 private fun VideoRow(
     uriString: String,
     displayName: String,
     durationMs: Long,
     progress: PlaybackProgress?,
     thumbnailLoader: VideoThumbnailLoader,
+    isLastPlayed: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
@@ -333,6 +398,13 @@ private fun VideoRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (isLastPlayed) {
+                Text(
+                    "Last played",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             Text(
                 text = displayName,
                 maxLines = 1,
@@ -391,12 +463,38 @@ private fun playbackFraction(progress: PlaybackProgress): Float =
 
 private fun progressPercent(progress: PlaybackProgress): Int = (playbackFraction(progress) * 100).toInt()
 
+private fun List<LibraryVideo>.childFoldersAt(currentFolderPath: String): List<LibraryFolder> {
+    val currentSegments = currentFolderPath.pathSegments()
+    return asSequence()
+        .map { it.relativePath.pathSegments() }
+        .filter { segments -> segments.size > currentSegments.size && segments.hasPrefix(currentSegments) }
+        .map { segments -> segments.take(currentSegments.size + 1) }
+        .distinct()
+        .map { segments ->
+            val path = segments.joinToString("/")
+            LibraryFolder(
+                path = path,
+                displayName = segments.last(),
+                videoCount = count { video -> video.relativePath == path || video.relativePath.startsWith("$path/") },
+            )
+        }
+        .sortedBy { it.displayName.lowercase(Locale.ROOT) }
+        .toList()
+}
+
+private fun String.pathSegments(): List<String> =
+    trim('/').split('/').filter { it.isNotBlank() }
+
+private fun List<String>.hasPrefix(prefix: List<String>): Boolean =
+    prefix.indices.all { index -> get(index) == prefix[index] }
+
 suspend fun Context.libraryVideos(progress: List<PlaybackProgress>): List<LibraryVideo> =
     withContext(Dispatchers.IO) {
         val progressByUri = progress.associateBy { it.uri }
         val projection = arrayOf(
             MediaStore.Video.Media._ID,
             MediaStore.Video.Media.DISPLAY_NAME,
+            MediaStore.Video.Media.RELATIVE_PATH,
             MediaStore.Video.Media.DURATION,
             MediaStore.Video.Media.DATE_MODIFIED,
         )
@@ -409,6 +507,7 @@ suspend fun Context.libraryVideos(progress: List<PlaybackProgress>): List<Librar
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
             val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+            val relativePathColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.RELATIVE_PATH)
             val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             val modifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_MODIFIED)
             buildList {
@@ -422,6 +521,7 @@ suspend fun Context.libraryVideos(progress: List<PlaybackProgress>): List<Librar
                         LibraryVideo(
                             uriString = uriString,
                             displayName = cursor.getString(nameColumn).orEmpty(),
+                            relativePath = cursor.getString(relativePathColumn).orEmpty().trim('/'),
                             durationMs = cursor.getLong(durationColumn).coerceAtLeast(0L),
                             modifiedAtEpochMs = cursor.getLong(modifiedColumn) * 1_000L,
                             progress = progressByUri[uriString],

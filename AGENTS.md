@@ -9,7 +9,7 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 ## Current state
 
 - An Android application module exists and builds as a debug APK. The current development version is `0.0.0` (version code 1).
-- The app opens to a scoped-storage `MediaStore` library with lazy 30%-duration thumbnail previews, filename search, newest/name/duration sorting, last-played, progress information, and manual refresh; the document picker remains available for individual files. Playback uses Media3/ExoPlayer over the platform `MediaCodec` stack, renders video through `PlayerView`, and displays embedded subtitles supplied by the selected video.
+- The app opens to a scoped-storage `MediaStore` folder browser with lazy 30%-duration thumbnail previews, per-folder filename search and newest/name/duration sorting, last-played markers, progress information, and manual refresh. It remembers the last opened folder and consumes Android Back in the library; use the explicit **Up** action for parent navigation. The document picker remains available for individual files. Playback uses Media3/ExoPlayer over the platform `MediaCodec` stack, renders video through `PlayerView`, and displays embedded subtitles supplied by the selected video.
 - The player core provides a compact custom overlay: play/pause, closest-sync release-to-seek timeline scrubbing that keeps controls visible until release, five-second double-tap seeking, hold-for-2× playback, and a bottom sheet for embedded audio/subtitle selection.
 - Playback uses an active MediaSession with audio-focus handling and media-button support while the app is open. The screen stays awake only during active playback; player controls and the library are inset below visible Android system bars, while uninterrupted playback uses immersive system bars.
 - Playback progress is stored locally in Room. Reopening a partially watched document resumes automatically and briefly offers **Start over** above the timeline; data is keyed by the persisted document URI and is not synchronized externally.
@@ -66,6 +66,7 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 - The `Pixel_Tablet` Android 16 AVD accepted the supplied SRT in the external-subtitle picker, reloaded the H.264 video at its current position, and exposed the file as a selectable Media3 text track. The folder-match and Persian subtitle-rendering paths were later confirmed on the physical tablet.
 - The `Pixel_Tablet` Android 16 AVD rendered library thumbnails for H.264 and standard HEVC samples. Its 10-bit HEVC sample used the neutral thumbnail fallback, consistent with the AVD decoder limitation.
 - The `Pixel_Tablet` Android 16 AVD also generated later-video thumbnail frames at 30% of duration for H.264 and standard HEVC samples; extraction can take several seconds for the first visible rows.
+- The `Pixel_Tablet` Android 16 AVD scanned nested MediaStore fixtures as a folder hierarchy, restored the selected folder after force-stop/relaunch, and kept Android Back inert in the library. Physical-tablet validation of this new library flow remains pending.
 - The physical Xiaomi Pad 7 (model `2410CRP4CG`, Android 16) successfully granted library media access, scanned its local MKV collection, saved/returned progress through **Last played**, and played a 720p HEVC item through `c2.qti.hevc.decoder` with zero dropped video frames during a five-second sampled interval. Earlier physical testing also confirmed the 1080p H.264 sample through `c2.qti.avc.decoder` and a 720p HEVC Main 10 sample through `c2.qti.hevc.decoder`.
 - The current Pad 7 build also kept its display awake while playing, entered immersive playback after the controls timed out, restored visible system bars with safely inset Library/player controls, and responded to media-button pause/resume.
 - On the Pad 7, a persisted subtitle-folder grant successfully attached and rendered a matching same-basename Persian external subtitle automatically.
@@ -75,6 +76,6 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 
 ## Pending
 
-- No implementation work is pending for the `0.0.0` release candidate.
+- No implementation work is pending for the `0.0.0` release candidate beyond physical-tablet validation of the new folder browser.
 - Collect a small legal test corpus covering MP4/MKV, AVC/H.264 8-bit and 10-bit, HEVC/H.265 (including Main 10), multiple audio tracks, embedded subtitles, and matching external Persian subtitle files.
-- Potential post-`0.0.0` additions, only if real use demonstrates the need: subtitle timing offset, folder-based browsing, and remembered per-video audio/subtitle choices. Keep the player feature-light unless the user promotes one of these.
+- Potential post-`0.0.0` additions, only if real use demonstrates the need: subtitle timing offset and remembered per-video audio/subtitle choices. Keep the player feature-light unless the user promotes one of these.

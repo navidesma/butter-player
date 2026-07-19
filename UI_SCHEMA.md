@@ -5,13 +5,14 @@ This document covers the Android library, player interaction model, and local re
 ## Library
 
 - The application opens to **Library**. It requests Android's scoped video-media access only when the user chooses to browse the device.
-- With access, it reads videos from `MediaStore` and lists them by most recently modified. Each row shows a lazy-loaded 16:9 preview from 30% through the video, filename, duration, and watched percentage/progress bar when local progress exists. A neutral thumbnail placeholder remains when Android cannot decode a preview frame.
-- **Search videos** filters the library and Last played by filename as the user types. A labelled **Clear** action resets the query; a concise empty result appears when nothing matches.
-- **Sort** uses one menu with **Newest** (default), **Name**, and **Duration** choices. It orders only the video list, so Last played stays a stable quick-return item; sort and search apply together.
-- **Last played** appears above the library when a saved playback record exists, including document-picker selections retained through their persisted URI grant.
+- With access, it reads `MediaStore` videos into their real relative-path hierarchy. A folder appears only when it or a descendant contains a video; opening it shows only its direct child folders and direct videos, never a flattened all-media list. Each video row shows a lazy-loaded 16:9 preview from 30% through the video, filename, duration, and watched percentage/progress bar when local progress exists. A neutral thumbnail placeholder remains when Android cannot decode a preview frame.
+- The last opened folder is restored after relaunch. **Up** is the explicit parent-folder control; Android Back is consumed on every library page, so it neither changes folder nor closes the application.
+- **Search videos** filters only the direct videos in the current folder by filename. A labelled **Clear** action resets the query; a concise empty result appears when nothing matches. Moving between folders clears the query.
+- **Sort** uses one menu with **Newest** (default), **Name**, and **Duration** choices for the direct videos in the current folder. It is hidden when that folder has no direct videos.
+- The latest watched item is marked **Last played** inside its own folder; document-picker selections remain retained through their persisted URI grant but are not placed into the folder hierarchy.
 - **Open video** always opens the Android document picker and remains available when access is denied or no media is found.
 - **Refresh** reloads the scoped media list and local progress, so videos copied to the device while the app is open appear immediately.
-- Selecting a video opens the existing player. The labelled **Library** control and Android Back return to the list after saving the current position.
+- Selecting a video opens the existing player. The labelled **Library** control and Android Back return to the current folder after saving the current position.
 
 ## Entry state
 

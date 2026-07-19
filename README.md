@@ -6,7 +6,7 @@ Current development version: `0.0.0`.
 
 ## Current slice
 
-- Opens to a local library that reads Android `MediaStore` videos after the user grants scoped video-media access. It offers filename search and newest/name/duration sorting, shows a last-played entry and watch progress, and can refresh newly copied media; the document picker remains available for files outside that library.
+- Opens to a local folder-first library that reads Android `MediaStore` videos after the user grants scoped video-media access. It shows only folders with videos, then only the videos directly inside the opened folder; search and newest/name/duration sorting apply within that folder. The last-played video is marked in its own folder, the last opened folder is restored after relaunch, and the document picker remains available for individual files.
 - Generates compact, lazy-loaded video thumbnail frames from 30% through each video in the local library; files whose preview frame cannot decode retain a neutral placeholder.
 - Uses an adaptive launcher icon with Android themed-icon support.
 - Opens local video files with the Android system document picker.
@@ -46,6 +46,8 @@ The same emulator failed the 10-bit HEVC sample in `c2.goldfish.hevc.decoder`. T
 
 The emulator accepted the provided SRT through the new subtitle picker, reloaded the active video at its current position, and exposed the file as a Media3 text track. Persian subtitle appearance and automatic same-name folder matching were later confirmed on the physical tablet.
 
+The emulator also scanned a nested `MediaStore` fixture as folders rather than a flat video list, restored the selected folder after force-stop and relaunch, and confirmed Android Back leaves the library folder unchanged.
+
 Physical Xiaomi Pad 7 validation on Android 16 succeeded for the current playback slice:
 
 - The library requested scoped video access, scanned the tablet's local MKV collection, and saved a played item into **Last played** after returning from playback.
@@ -60,4 +62,4 @@ The remaining Pad 7 interaction checks passed: embedded subtitle selection, matc
 
 The current slice is intentionally feature-light and is a validated `0.0.0` release candidate on the Xiaomi Pad 7.
 
-Possible follow-up features are subtitle timing offset, folder-based browsing, and remembered per-video audio/subtitle choices. They are not committed scope; choose them only after normal use exposes a real need.
+Possible follow-up features are subtitle timing offset and remembered per-video audio/subtitle choices. They are not committed scope; choose them only after normal use exposes a real need.

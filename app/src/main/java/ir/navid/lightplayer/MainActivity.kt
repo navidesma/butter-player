@@ -56,6 +56,8 @@ private const val MINIMUM_RESUME_POSITION_MS = 10_000L
 private const val RESUME_END_MARGIN_MS = 10_000L
 private const val SUBTITLE_FOLDER_PREFERENCES = "subtitle_settings"
 private const val SUBTITLE_FOLDER_URI_KEY = "subtitle_folder_uri"
+private const val LIBRARY_PREFERENCES = "library_settings"
+private const val LAST_LIBRARY_FOLDER_PATH_KEY = "last_library_folder_path"
 
 class MainActivity : ComponentActivity() {
     private lateinit var systemBarsController: WindowInsetsControllerCompat
@@ -127,6 +129,9 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     val subtitlePreferences = remember(context.applicationContext) {
         context.applicationContext.getSharedPreferences(SUBTITLE_FOLDER_PREFERENCES, Context.MODE_PRIVATE)
     }
+    val libraryPreferences = remember(context.applicationContext) {
+        context.applicationContext.getSharedPreferences(LIBRARY_PREFERENCES, Context.MODE_PRIVATE)
+    }
     val scope = rememberCoroutineScope()
     var selectedUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
@@ -150,6 +155,9 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     var mostRecentProgress by remember { mutableStateOf<PlaybackProgress?>(null) }
     var isLibraryLoading by remember { mutableStateOf(hasVideoAccess) }
     var libraryRefreshVersion by remember { mutableIntStateOf(0) }
+    var currentLibraryFolderPath by remember {
+        mutableStateOf(libraryPreferences.getString(LAST_LIBRARY_FOLDER_PATH_KEY, "").orEmpty())
+    }
     val player = remember(context) {
         ExoPlayer.Builder(context)
             .setRenderersFactory(
@@ -211,6 +219,11 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
                 mediaRequestId += 1
             }
         }
+    }
+
+    fun selectLibraryFolder(path: String) {
+        currentLibraryFolderPath = path
+        libraryPreferences.edit().putString(LAST_LIBRARY_FOLDER_PATH_KEY, path).apply()
     }
 
     val openVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -276,6 +289,12 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         }
 
         libraryVideos = context.libraryVideos(savedProgress)
+        if (currentLibraryFolderPath.isNotEmpty() && libraryVideos.none { video ->
+                video.relativePath == currentLibraryFolderPath || video.relativePath.startsWith("$currentLibraryFolderPath/")
+            }
+        ) {
+            selectLibraryFolder("")
+        }
         isLibraryLoading = false
     }
     LaunchedEffect(player, selectedUriString, selectedName) {
@@ -331,13 +350,15 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         }
     }
 
-    BackHandler(enabled = selectedUriString != null) {
-        saveProgress(selectedUriString, selectedName)
-        player.pause()
-        selectedUriString = null
-        selectedName = null
-        externalSubtitle = null
-        libraryRefreshVersion += 1
+    BackHandler {
+        if (selectedUriString != null) {
+            saveProgress(selectedUriString, selectedName)
+            player.pause()
+            selectedUriString = null
+            selectedName = null
+            externalSubtitle = null
+            libraryRefreshVersion += 1
+        }
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
@@ -347,9 +368,14 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
                 mostRecent = mostRecentProgress,
                 isLoading = isLibraryLoading,
                 hasVideoAccess = hasVideoAccess,
+                currentFolderPath = currentLibraryFolderPath,
                 onRequestVideoAccess = { requestVideoAccess.launch(Manifest.permission.READ_MEDIA_VIDEO) },
                 onRefresh = { libraryRefreshVersion += 1 },
                 onOpenVideo = { openVideo.launch(ACCEPTED_VIDEO_MIME_TYPES) },
+                onOpenFolder = ::selectLibraryFolder,
+                onOpenParentFolder = {
+                    selectLibraryFolder(currentLibraryFolderPath.substringBeforeLast('/', missingDelimiterValue = ""))
+                },
                 onSelectVideo = { uriString, displayName -> selectVideo(uriString, displayName) },
             )
         } else {

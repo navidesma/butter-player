@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -337,11 +338,17 @@ private fun PlayerControls(
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = onOpenLibrary) {
-                Text("Library")
+            FilledTonalButton(
+                onClick = onOpenLibrary,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text("Library", style = MaterialTheme.typography.labelLarge)
             }
-            TextButton(onClick = onShowTracks) {
-                Text("Tracks")
+            FilledTonalButton(
+                onClick = onShowTracks,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text("Tracks", style = MaterialTheme.typography.labelLarge)
             }
         }
         Button(
