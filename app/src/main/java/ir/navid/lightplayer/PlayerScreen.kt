@@ -1,9 +1,14 @@
 package ir.navid.lightplayer
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.media.AudioManager
 import android.os.SystemClock
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
+import android.view.Window
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -59,12 +64,72 @@ import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val SEEK_INTERVAL_MS = 5_000L
 private const val CONTROL_HIDE_DELAY_MS = 3_500L
 private const val SWIPE_SEEK_MS_PER_PIXEL = 120L
 private const val SWIPE_SEEK_UPDATE_INTERVAL_MS = 75L
+private const val PLAYBACK_GESTURE_PREFERENCES = "playback_gesture_preferences"
+private const val PLAYBACK_BRIGHTNESS_KEY = "playback_brightness"
+private const val DEFAULT_PLAYBACK_BRIGHTNESS = 0.5f
+private const val MIN_PLAYBACK_BRIGHTNESS = 0.05f
 const val EXTERNAL_SUBTITLE_TRACK_KEY = "id:external-subtitle"
+
+private enum class VerticalGestureSide {
+    BRIGHTNESS,
+    VOLUME,
+}
+
+private enum class PlayerGestureMode {
+    NONE,
+    HORIZONTAL_SEEK,
+    BRIGHTNESS,
+    VOLUME,
+}
+
+private data class GestureAdjustment(
+    val label: String,
+    val percentage: Int,
+)
+
+private class PlaybackBrightnessController(context: Context) {
+    private val preferences = context.applicationContext.getSharedPreferences(
+        PLAYBACK_GESTURE_PREFERENCES,
+        Context.MODE_PRIVATE,
+    )
+
+    fun restore(activity: Activity?) {
+        val brightness = preferences.takeIf { it.contains(PLAYBACK_BRIGHTNESS_KEY) }
+            ?.getFloat(PLAYBACK_BRIGHTNESS_KEY, DEFAULT_PLAYBACK_BRIGHTNESS)
+            ?: return
+        activity?.window?.setPlaybackBrightness(brightness)
+    }
+
+    fun currentBrightness(activity: Activity?): Float = activity?.window?.attributes?.screenBrightness
+        ?.takeIf { it in MIN_PLAYBACK_BRIGHTNESS..1f }
+        ?: preferences.getFloat(PLAYBACK_BRIGHTNESS_KEY, DEFAULT_PLAYBACK_BRIGHTNESS)
+
+    fun preview(activity: Activity?, brightness: Float) {
+        activity?.window?.setPlaybackBrightness(brightness)
+    }
+
+    fun save(brightness: Float) {
+        preferences.edit().putFloat(PLAYBACK_BRIGHTNESS_KEY, brightness).apply()
+    }
+}
+
+private fun Window.setPlaybackBrightness(brightness: Float) {
+    attributes = attributes.apply {
+        screenBrightness = brightness.coerceIn(MIN_PLAYBACK_BRIGHTNESS, 1f)
+    }
+}
+
+private fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 private data class TrackOption(
     val trackType: Int,
@@ -126,8 +191,22 @@ fun PlayerScreen(
     var swipeSeekDistancePx by remember { mutableStateOf(0f) }
     var isSwipeSeeking by remember { mutableStateOf(false) }
     var lastSwipeSeekRequestMs by remember { mutableLongStateOf(0L) }
+    var brightnessGestureStart by remember { mutableStateOf(DEFAULT_PLAYBACK_BRIGHTNESS) }
+    var brightnessGestureDistancePx by remember { mutableStateOf(0f) }
+    var brightnessGestureValue by remember { mutableStateOf(DEFAULT_PLAYBACK_BRIGHTNESS) }
+    var volumeGestureStart by remember { mutableLongStateOf(0L) }
+    var volumeGestureDistancePx by remember { mutableStateOf(0f) }
+    var volumeGestureValue by remember { mutableLongStateOf(0L) }
+    var gestureAdjustment by remember { mutableStateOf<GestureAdjustment?>(null) }
     var isStartOverVisible by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val activity = context.findActivity()
+    val brightnessController = remember(context.applicationContext) {
+        PlaybackBrightnessController(context.applicationContext)
+    }
+    val audioManager = remember(context.applicationContext) {
+        context.applicationContext.getSystemService(AudioManager::class.java)
+    }
     val composeView = LocalView.current
     val videoGestureListener = remember(player) {
         PlayerVideoGestureListener(
@@ -165,6 +244,66 @@ fun PlayerScreen(
                 isSwipeSeeking = false
                 controlsVisible = true
             },
+            onVerticalGestureStarted = { side ->
+                when (side) {
+                    VerticalGestureSide.BRIGHTNESS -> {
+                        brightnessGestureStart = brightnessController.currentBrightness(activity)
+                        brightnessGestureDistancePx = 0f
+                        brightnessGestureValue = brightnessGestureStart
+                        gestureAdjustment = GestureAdjustment(
+                            label = "Brightness",
+                            percentage = (brightnessGestureValue * 100).roundToInt(),
+                        )
+                    }
+
+                    VerticalGestureSide.VOLUME -> {
+                        volumeGestureStart = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toLong()
+                        volumeGestureDistancePx = 0f
+                        volumeGestureValue = volumeGestureStart
+                        gestureAdjustment = GestureAdjustment(
+                            label = "Volume",
+                            percentage = audioManager.volumePercentage(),
+                        )
+                    }
+                }
+            },
+            onVerticalGestureDragged = { side, distancePx, height ->
+                when (side) {
+                    VerticalGestureSide.BRIGHTNESS -> {
+                        brightnessGestureDistancePx += distancePx
+                        brightnessGestureValue = (
+                            brightnessGestureStart + brightnessGestureDistancePx / height
+                        ).coerceIn(MIN_PLAYBACK_BRIGHTNESS, 1f)
+                        brightnessController.preview(activity, brightnessGestureValue)
+                        gestureAdjustment = GestureAdjustment(
+                            label = "Brightness",
+                            percentage = (brightnessGestureValue * 100).roundToInt(),
+                        )
+                    }
+
+                    VerticalGestureSide.VOLUME -> {
+                        volumeGestureDistancePx += distancePx
+                        val maximumVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                        val volume = (
+                            volumeGestureStart + (volumeGestureDistancePx / height * maximumVolume).roundToInt()
+                        ).toInt().coerceIn(0, maximumVolume)
+                        if (volume.toLong() != volumeGestureValue) {
+                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, volume, 0)
+                            volumeGestureValue = volume.toLong()
+                        }
+                        gestureAdjustment = GestureAdjustment(
+                            label = "Volume",
+                            percentage = audioManager.volumePercentage(),
+                        )
+                    }
+                }
+            },
+            onVerticalGestureFinished = { side ->
+                if (side == VerticalGestureSide.BRIGHTNESS) {
+                    brightnessController.save(brightnessGestureValue)
+                }
+                gestureAdjustment = null
+            },
             shouldPassThroughToControls = { x, y, width, height ->
                 controlsVisible && (
                     (y < height * 0.18f && (x < width * 0.24f || x > width * 0.76f)) ||
@@ -173,6 +312,11 @@ fun PlayerScreen(
                     )
             },
         )
+    }
+
+    DisposableEffect(activity, brightnessController) {
+        brightnessController.restore(activity)
+        onDispose {}
     }
 
     DisposableEffect(composeView, isPlaying) {
@@ -294,6 +438,17 @@ fun PlayerScreen(
                 style = MaterialTheme.typography.headlineSmall,
             )
         }
+        gestureAdjustment?.let { adjustment ->
+            Text(
+                text = "${adjustment.label} ${adjustment.percentage}%",
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .padding(16.dp),
+                color = Color.White,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+        }
     }
 
     if (isTrackSheetVisible) {
@@ -327,12 +482,17 @@ private class PlayerVideoGestureListener(
     private val onSwipeSeekStarted: () -> Unit,
     private val onSwipeSeekDragged: (distancePx: Float) -> Unit,
     private val onSwipeSeekFinished: () -> Unit,
+    private val onVerticalGestureStarted: (VerticalGestureSide) -> Unit,
+    private val onVerticalGestureDragged: (side: VerticalGestureSide, distancePx: Float, height: Float) -> Unit,
+    private val onVerticalGestureFinished: (VerticalGestureSide) -> Unit,
     private val shouldPassThroughToControls: (x: Float, y: Float, width: Int, height: Int) -> Boolean,
 ) : View.OnTouchListener {
     private var isSwipeSeeking = false
     private var isSpeedBoostActive = false
     private var isPassingThroughToControls = false
+    private var gestureMode = PlayerGestureMode.NONE
     private var viewWidth = 0
+    private var viewHeight = 0
     private val detector = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
@@ -362,12 +522,52 @@ private class PlayerVideoGestureListener(
                 distanceX: Float,
                 distanceY: Float,
             ): Boolean {
-                if (!isSwipeSeeking && kotlin.math.abs(distanceX) <= kotlin.math.abs(distanceY)) return false
-                if (!isSwipeSeeking) {
-                    isSwipeSeeking = true
-                    onSwipeSeekStarted()
+                if (gestureMode == PlayerGestureMode.NONE) {
+                    gestureMode = if (kotlin.math.abs(distanceX) > kotlin.math.abs(distanceY)) {
+                        PlayerGestureMode.HORIZONTAL_SEEK
+                    } else if ((downEvent?.x ?: 0f) < viewWidth / 2f) {
+                        PlayerGestureMode.BRIGHTNESS
+                    } else {
+                        PlayerGestureMode.VOLUME
+                    }
+                    if (isSpeedBoostActive) {
+                        player.setPlaybackSpeed(1f)
+                        isSpeedBoostActive = false
+                        onSpeedBoostChanged(false)
+                    }
+                    when (gestureMode) {
+                        PlayerGestureMode.HORIZONTAL_SEEK -> {
+                            isSwipeSeeking = true
+                            onSwipeSeekStarted()
+                        }
+
+                        PlayerGestureMode.BRIGHTNESS -> {
+                            onVerticalGestureStarted(VerticalGestureSide.BRIGHTNESS)
+                        }
+
+                        PlayerGestureMode.VOLUME -> {
+                            onVerticalGestureStarted(VerticalGestureSide.VOLUME)
+                        }
+
+                        PlayerGestureMode.NONE -> Unit
+                    }
                 }
-                onSwipeSeekDragged(-distanceX)
+                when (gestureMode) {
+                    PlayerGestureMode.HORIZONTAL_SEEK -> onSwipeSeekDragged(-distanceX)
+                    PlayerGestureMode.BRIGHTNESS -> onVerticalGestureDragged(
+                        VerticalGestureSide.BRIGHTNESS,
+                        distanceY,
+                        viewHeight.toFloat().coerceAtLeast(1f),
+                    )
+
+                    PlayerGestureMode.VOLUME -> onVerticalGestureDragged(
+                        VerticalGestureSide.VOLUME,
+                        distanceY,
+                        viewHeight.toFloat().coerceAtLeast(1f),
+                    )
+
+                    PlayerGestureMode.NONE -> Unit
+                }
                 return true
             }
         },
@@ -375,6 +575,7 @@ private class PlayerVideoGestureListener(
 
     override fun onTouch(view: View, event: MotionEvent): Boolean {
         viewWidth = view.width
+        viewHeight = view.height
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             isPassingThroughToControls = shouldPassThroughToControls(
                 event.x,
@@ -391,10 +592,17 @@ private class PlayerVideoGestureListener(
         }
         detector.onTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-            if (isSwipeSeeking) {
-                onSwipeSeekFinished()
-                isSwipeSeeking = false
+            when (gestureMode) {
+                PlayerGestureMode.HORIZONTAL_SEEK -> {
+                    onSwipeSeekFinished()
+                    isSwipeSeeking = false
+                }
+
+                PlayerGestureMode.BRIGHTNESS -> onVerticalGestureFinished(VerticalGestureSide.BRIGHTNESS)
+                PlayerGestureMode.VOLUME -> onVerticalGestureFinished(VerticalGestureSide.VOLUME)
+                PlayerGestureMode.NONE -> Unit
             }
+            gestureMode = PlayerGestureMode.NONE
             if (isSpeedBoostActive) {
                 player.setPlaybackSpeed(1f)
                 isSpeedBoostActive = false
@@ -403,6 +611,11 @@ private class PlayerVideoGestureListener(
         }
         return true
     }
+}
+
+private fun AudioManager.volumePercentage(): Int {
+    val maximumVolume = getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    return (getStreamVolume(AudioManager.STREAM_MUSIC) * 100f / maximumVolume).roundToInt()
 }
 
 @Composable

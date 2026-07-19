@@ -28,6 +28,8 @@ This document covers the Android library, player interaction model, and local re
 - The overlay has one central **Play** or **Pause** action, a concise filename, a timeline, elapsed/duration labels, and one **Tracks** entry point.
 - Timeline dragging keeps the overlay visible, changes the visual position immediately, and seeks only on release using closest-sync seeking to avoid repeated expensive decoder seeks.
 - Swipe horizontally across the unobstructed video area to update the video at the target time during the drag. Seeks are rate-limited to keep the decoder responsive, with one final precise seek on release. The overlay controls keep touch priority, so the Library, Tracks, playback action, and timeline remain directly usable while shown.
+- Swipe vertically on the left side of the unobstructed video area to adjust brightness. The selected app-window brightness is saved once the gesture ends and restored for later videos and app launches; it is not a per-video setting.
+- Swipe vertically on the right side to adjust Android's media volume. Both vertical gestures show their current percentage while active.
 - Double-tap the unobstructed middle left or right video region to seek backward or forward five seconds. These gesture regions remain active while controls are shown; the central action, track button, timeline, and other bottom controls retain touch priority.
 - Hold while playing to temporarily use 2× playback; release restores normal speed.
 - The screen stays awake only while the player is actively playing. Pausing restores controls and lets Android's normal screen timeout apply.
