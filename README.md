@@ -7,7 +7,7 @@ Current development version: `0.0.0`.
 ## Current slice
 
 - Opens to a local library that reads Android `MediaStore` videos after the user grants scoped video-media access. It offers filename search and newest/name/duration sorting, shows a last-played entry and watch progress, and can refresh newly copied media; the document picker remains available for files outside that library.
-- Generates compact, lazy-loaded video thumbnail frames in the local library; files whose preview frame cannot decode retain a neutral placeholder.
+- Generates compact, lazy-loaded video thumbnail frames from 30% through each video in the local library; files whose preview frame cannot decode retain a neutral placeholder.
 - Uses an adaptive launcher icon with Android themed-icon support.
 - Opens local video files with the Android system document picker.
 - Accepts standard video types plus Matroska document types, allowing MKV selection.
@@ -38,7 +38,7 @@ Current development version: `0.0.0`.
 
 The Android 16 `Pixel_Tablet` AVD was used to build, install, launch, select, and play the 1080p H.264 MKV sample with embedded subtitles. It selected `c2.goldfish.h264.decoder`.
 
-The same emulator rendered library thumbnails for its H.264 and standard HEVC samples. Its 10-bit HEVC sample used the neutral thumbnail fallback, consistent with that AVD's known decoder limitation.
+The same emulator rendered later-video thumbnails at 30% of duration for its H.264 and standard HEVC samples. Its 10-bit HEVC sample used the neutral thumbnail fallback, consistent with that AVD's known decoder limitation.
 
 The same emulator was used to verify local resume persistence: after H.264 playback passed the ten-second threshold, force-stopping the app, reopening the same document, and choosing **Resume** restored the saved position. This validates the local data flow and UI; final playback-quality validation remains a physical-device task.
 

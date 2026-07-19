@@ -2,6 +2,7 @@ package ir.navid.lightplayer
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.LruCache
@@ -72,13 +73,33 @@ private class VideoThumbnailLoader(private val context: Context) {
 
     fun load(uriString: String): Bitmap? {
         cache.get(uriString)?.let { return it }
+        val uri = Uri.parse(uriString)
 
-        return runCatching {
-            context.contentResolver.loadThumbnail(Uri.parse(uriString), Size(192, 108), null)
-        }.getOrNull()?.also { thumbnail ->
-            cache.put(uriString, thumbnail)
+        val thumbnail = extractVideoFrame(uri)
+            ?: runCatching { context.contentResolver.loadThumbnail(uri, Size(192, 108), null) }.getOrNull()
+        return thumbnail?.also { bitmap ->
+            cache.put(uriString, bitmap)
         }
     }
+
+    private fun extractVideoFrame(uri: Uri): Bitmap? = runCatching {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            val durationMs = retriever
+                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()
+                ?: return@runCatching null
+            retriever.getScaledFrameAtTime(
+                durationMs * 300L,
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                192,
+                108,
+            )
+        } finally {
+            retriever.release()
+        }
+    }.getOrNull()
 }
 
 @Composable

@@ -5,7 +5,7 @@ This document covers the Android library, player interaction model, and local re
 ## Library
 
 - The application opens to **Library**. It requests Android's scoped video-media access only when the user chooses to browse the device.
-- With access, it reads videos from `MediaStore` and lists them by most recently modified. Each row shows a lazy-loaded 16:9 video preview, filename, duration, and watched percentage/progress bar when local progress exists. A neutral thumbnail placeholder remains when Android cannot decode a preview frame.
+- With access, it reads videos from `MediaStore` and lists them by most recently modified. Each row shows a lazy-loaded 16:9 preview from 30% through the video, filename, duration, and watched percentage/progress bar when local progress exists. A neutral thumbnail placeholder remains when Android cannot decode a preview frame.
 - **Search videos** filters the library and Last played by filename as the user types. A labelled **Clear** action resets the query; a concise empty result appears when nothing matches.
 - **Sort** uses one menu with **Newest** (default), **Name**, and **Duration** choices. It orders only the video list, so Last played stays a stable quick-return item; sort and search apply together.
 - **Last played** appears above the library when a saved playback record exists, including document-picker selections retained through their persisted URI grant.
