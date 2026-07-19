@@ -5,7 +5,7 @@ This document covers the Android library, player interaction model, and local re
 ## Library
 
 - The application opens to **Library**. It requests Android's scoped video-media access only when the user chooses to browse the device.
-- With access, it reads videos from `MediaStore` and lists them by most recently modified. Each row shows its filename, duration, and watched percentage/progress bar when local progress exists.
+- With access, it reads videos from `MediaStore` and lists them by most recently modified. Each row shows a lazy-loaded 16:9 video preview, filename, duration, and watched percentage/progress bar when local progress exists. A neutral thumbnail placeholder remains when Android cannot decode a preview frame.
 - **Last played** appears above the library when a saved playback record exists, including document-picker selections retained through their persisted URI grant.
 - **Open video** always opens the Android document picker and remains available when access is denied or no media is found.
 - Selecting a video opens the existing player. The labelled **Library** control and Android Back return to the list after saving the current position.

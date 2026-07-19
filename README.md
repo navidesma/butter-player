@@ -5,6 +5,7 @@ An Android 16-only, local-first tablet video player. The initial target is the X
 ## Current slice
 
 - Opens to a local library that reads Android `MediaStore` videos after the user grants scoped video-media access. It shows a last-played entry and watch progress; the document picker remains available for files outside that library.
+- Generates compact, lazy-loaded video thumbnail frames in the local library; files whose preview frame cannot decode retain a neutral placeholder.
 - Opens local video files with the Android system document picker.
 - Accepts standard video types plus Matroska document types, allowing MKV selection.
 - Plays through the platform decoder stack with Media3 decoder fallback and extensions disabled.
@@ -31,6 +32,8 @@ An Android 16-only, local-first tablet video player. The initial target is the X
 ## Validation notes
 
 The Android 16 `Pixel_Tablet` AVD was used to build, install, launch, select, and play the 1080p H.264 MKV sample with embedded subtitles. It selected `c2.goldfish.h264.decoder`.
+
+The same emulator rendered library thumbnails for its H.264 and standard HEVC samples. Its 10-bit HEVC sample used the neutral thumbnail fallback, consistent with that AVD's known decoder limitation.
 
 The same emulator was used to verify local resume persistence: after H.264 playback passed the ten-second threshold, force-stopping the app, reopening the same document, and choosing **Resume** restored the saved position. This validates the local data flow and UI; final playback-quality validation remains a physical-device task.
 

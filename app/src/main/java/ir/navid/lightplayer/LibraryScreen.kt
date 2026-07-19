@@ -1,8 +1,13 @@
 package ir.navid.lightplayer
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.LruCache
+import android.util.Size
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,8 +30,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +52,20 @@ data class LibraryVideo(
     val modifiedAtEpochMs: Long,
     val progress: PlaybackProgress?,
 )
+
+private class VideoThumbnailLoader(private val context: Context) {
+    private val cache = object : LruCache<String, Bitmap>(24) {}
+
+    fun load(uriString: String): Bitmap? {
+        cache.get(uriString)?.let { return it }
+
+        return runCatching {
+            context.contentResolver.loadThumbnail(Uri.parse(uriString), Size(192, 108), null)
+        }.getOrNull()?.also { thumbnail ->
+            cache.put(uriString, thumbnail)
+        }
+    }
+}
 
 @Composable
 fun LibraryScreen(
@@ -60,7 +87,7 @@ fun LibraryScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Library", style = MaterialTheme.typography.headlineMedium)
+            Text("Library", style = MaterialTheme.typography.headlineMedium, color = Color.White)
             TextButton(onClick = onOpenVideo) {
                 Text("Open video")
             }
@@ -89,7 +116,11 @@ private fun LibraryPermissionState(onRequestVideoAccess: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Allow video access to browse this device.", style = MaterialTheme.typography.bodyLarge)
+        Text(
+            "Allow video access to browse this device.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = Color.White,
+        )
         Spacer(modifier = Modifier.height(16.dp))
         Button(onClick = onRequestVideoAccess) {
             Text("Allow video access")
@@ -104,7 +135,7 @@ private fun EmptyLibrary() {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("No videos found", style = MaterialTheme.typography.titleLarge)
+        Text("No videos found", style = MaterialTheme.typography.titleLarge, color = Color.White)
     }
 }
 
@@ -116,15 +147,21 @@ private fun LibraryList(
     onRequestVideoAccess: () -> Unit,
     onSelectVideo: (uriString: String, displayName: String) -> Unit,
 ) {
+    val context = LocalContext.current
+    val thumbnailLoader = remember(context.applicationContext) {
+        VideoThumbnailLoader(context.applicationContext)
+    }
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         mostRecent?.let { progress ->
             item {
                 Spacer(modifier = Modifier.height(20.dp))
-                Text("Last played", style = MaterialTheme.typography.titleMedium)
+                Text("Last played", style = MaterialTheme.typography.titleMedium, color = Color.White)
                 VideoRow(
+                    uriString = progress.uri,
                     displayName = progress.displayName,
                     durationMs = progress.durationMs,
                     progress = progress,
+                    thumbnailLoader = thumbnailLoader,
                     onClick = { onSelectVideo(progress.uri, progress.displayName) },
                 )
                 HorizontalDivider()
@@ -140,13 +177,15 @@ private fun LibraryList(
         } else {
             item {
                 Spacer(modifier = Modifier.height(20.dp))
-                Text("Videos", style = MaterialTheme.typography.titleMedium)
+                Text("Videos", style = MaterialTheme.typography.titleMedium, color = Color.White)
             }
             items(videos, key = { it.uriString }) { video ->
                 VideoRow(
+                    uriString = video.uriString,
                     displayName = video.displayName,
                     durationMs = video.durationMs,
                     progress = video.progress,
+                    thumbnailLoader = thumbnailLoader,
                     onClick = { onSelectVideo(video.uriString, video.displayName) },
                 )
                 HorizontalDivider()
@@ -158,43 +197,74 @@ private fun LibraryList(
 
 @Composable
 private fun VideoRow(
+    uriString: String,
     displayName: String,
     durationMs: Long,
     progress: PlaybackProgress?,
+    thumbnailLoader: VideoThumbnailLoader,
     onClick: () -> Unit,
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = displayName,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleSmall,
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        VideoThumbnail(uriString, thumbnailLoader)
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             Text(
-                text = formatTime(durationMs),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = displayName,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall,
+                color = Color.White,
             )
-            progress?.let {
-                Spacer(modifier = Modifier.width(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "${progressPercent(it)}% watched",
+                    text = formatTime(durationMs),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color.LightGray,
+                )
+                progress?.let {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "${progressPercent(it)}% watched",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.LightGray,
+                    )
+                }
+            }
+            progress?.let {
+                LinearProgressIndicator(
+                    progress = { playbackFraction(it) },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
-        progress?.let {
-            LinearProgressIndicator(
-                progress = { playbackFraction(it) },
-                modifier = Modifier.fillMaxWidth(),
+    }
+}
+
+@Composable
+private fun VideoThumbnail(uriString: String, thumbnailLoader: VideoThumbnailLoader) {
+    val thumbnail by produceState<Bitmap?>(initialValue = null, uriString, thumbnailLoader) {
+        value = withContext(Dispatchers.IO) { thumbnailLoader.load(uriString) }
+    }
+    Box(
+        modifier = Modifier
+            .size(width = 112.dp, height = 63.dp)
+            .background(Color.DarkGray),
+    ) {
+        thumbnail?.let { bitmap ->
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
             )
         }
     }
