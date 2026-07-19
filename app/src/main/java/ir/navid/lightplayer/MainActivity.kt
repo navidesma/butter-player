@@ -33,6 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -131,6 +134,7 @@ private fun TrackPreferences.hasSubtitleChoice(): Boolean =
 @Composable
 private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val progressRepository = remember(context.applicationContext) {
         PlaybackProgressRepository(context.applicationContext)
     }
@@ -187,6 +191,13 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     }
     val mediaSession = remember(context, player) {
         MediaSession.Builder(context, player).build()
+    }
+    DisposableEffect(lifecycleOwner, player) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) player.pause()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     fun progressSnapshot(uriString: String?, displayName: String?): PlaybackProgress? {
         val durationMs = player.duration

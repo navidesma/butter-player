@@ -16,6 +16,7 @@ Current development version: `0.0.0`.
 - Supports external SRT, WebVTT, ASS, and SSA subtitles through the Tracks sheet. A subtitle folder can be retained for automatic same-name matching under Android scoped storage.
 - Uses a compact custom playback overlay with play/pause, release-to-seek timeline scrubbing that remains visible while held, five-second double-tap seeking, hold-for-2× playback, and embedded track selection.
 - Keeps the screen awake only during active playback. Video uses immersive system bars while controls are hidden; tapping to reveal controls also reveals safely inset status and navigation bars. Library keeps both bars visible without overlapping its header.
+- Pauses playback when the app loses foreground visibility, including Home/backgrounding and tablet lock; background video playback is intentionally out of scope.
 - Uses an active MediaSession for audio focus and system media-button control while the app is open.
 - Saves local playback progress every five seconds and when playback pauses or a new file is chosen. Reopening a sufficiently watched document resumes automatically and briefly offers **Start over** above the timeline.
 - Remembers each video's selected audio track and subtitle choice, including **No subtitles** and manually selected external subtitle files, then restores them when that video is reopened.
