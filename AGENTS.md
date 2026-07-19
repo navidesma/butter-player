@@ -8,12 +8,13 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 
 ## Current state
 
-- An Android application module exists and builds as a debug APK.
+- An Android application module exists and builds as a debug APK. The current development version is `0.0.0` (version code 1).
 - The app opens to a scoped-storage `MediaStore` library with lazy thumbnail previews, last-played, and progress information; the document picker remains available for individual files. Playback uses Media3/ExoPlayer over the platform `MediaCodec` stack, renders video through `PlayerView`, and displays embedded subtitles supplied by the selected video.
 - The player core provides a compact custom overlay: play/pause, closest-sync release-to-seek timeline scrubbing, five-second double-tap seeking, hold-for-2× playback, and a bottom sheet for embedded audio/subtitle selection.
 - Playback progress is stored locally in Room. Reopening a partially watched document offers a concise Resume/Start over choice; data is keyed by the persisted document URI and is not synchronized externally.
 - External SRT, WebVTT, ASS, and SSA files can be selected from Tracks. A persisted scoped subtitle-folder grant enables automatic same-basename matching for later video selections; manual selections preserve the current playback position. Media3 subtitle rendering uses Vazirmatn.
 - The document picker accepts normal video MIME types and Matroska types so MKV files are selectable on devices/providers that do not classify MKV as `video/*`.
+- The launcher uses an adaptive icon with a dedicated monochrome vector so Android themed icons can tint it consistently.
 - `ROADMAP.md` is the source of truth for product scope and expected capabilities.
 - `AI_DESIGN_GUIDELINES.md` is mandatory for all UI and interaction design.
 - The user has an Android 16 tablet virtual device already configured in Android Studio.
