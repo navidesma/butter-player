@@ -14,7 +14,7 @@ Current development version: `0.0.0`.
 - Plays through the platform decoder stack with Media3 decoder fallback and extensions disabled.
 - Shows the system's embedded subtitle rendering and a concise playback error if decoding fails.
 - Supports external SRT, WebVTT, ASS, and SSA subtitles through the Tracks sheet. A subtitle folder can be retained for automatic same-name matching under Android scoped storage.
-- Uses a compact custom playback overlay with play/pause, release-to-seek timeline scrubbing that remains visible while held, five-second double-tap seeking, hold-for-2× playback, and embedded track selection.
+- Uses a compact custom playback overlay with play/pause, release-to-seek timeline scrubbing that remains visible while held, real-time horizontal swipe-to-seek with a live timestamp preview, five-second double-tap seeking, hold-for-2× playback, and embedded track selection.
 - Keeps the screen awake only during active playback. Video uses immersive system bars while controls are hidden; tapping to reveal controls also reveals safely inset status and navigation bars. Library keeps both bars visible without overlapping its header.
 - Pauses playback when the app loses foreground visibility, including Home/backgrounding and tablet lock; background video playback is intentionally out of scope.
 - Uses an active MediaSession for audio focus and system media-button control while the app is open.
@@ -49,6 +49,8 @@ The same emulator failed the 10-bit HEVC sample in `c2.goldfish.hevc.decoder`. T
 The emulator accepted the provided SRT through the new subtitle picker, reloaded the active video at its current position, and exposed the file as a Media3 text track. Persian subtitle appearance and automatic same-name folder matching were later confirmed on the physical tablet.
 
 The emulator also scanned a nested `MediaStore` fixture as folders rather than a flat video list, restored the selected folder after force-stop and relaunch, and confirmed Android Back leaves the library folder unchanged.
+
+The same emulator verified horizontal swipe seeking on the H.264 sample: the video updates while the gesture is in progress through rate-limited seeks, lands precisely on release, and leaves the visible Library and Tracks controls functional.
 
 Physical Xiaomi Pad 7 validation on Android 16 succeeded for the current playback slice:
 

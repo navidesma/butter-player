@@ -1,7 +1,10 @@
 package ir.navid.lightplayer
 
+import android.os.SystemClock
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.View
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
@@ -39,7 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +62,8 @@ import java.util.Locale
 
 private const val SEEK_INTERVAL_MS = 5_000L
 private const val CONTROL_HIDE_DELAY_MS = 3_500L
+private const val SWIPE_SEEK_MS_PER_PIXEL = 120L
+private const val SWIPE_SEEK_UPDATE_INTERVAL_MS = 75L
 const val EXTERNAL_SUBTITLE_TRACK_KEY = "id:external-subtitle"
 
 private data class TrackOption(
@@ -116,8 +121,59 @@ fun PlayerScreen(
     var isPlaying by remember { mutableStateOf(player.isPlaying) }
     var scrubPositionMs by remember { mutableLongStateOf(0L) }
     var isScrubbing by remember { mutableStateOf(false) }
+    var swipeSeekStartPositionMs by remember { mutableLongStateOf(0L) }
+    var swipeSeekPositionMs by remember { mutableLongStateOf(0L) }
+    var swipeSeekDistancePx by remember { mutableStateOf(0f) }
+    var isSwipeSeeking by remember { mutableStateOf(false) }
+    var lastSwipeSeekRequestMs by remember { mutableLongStateOf(0L) }
     var isStartOverVisible by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val composeView = LocalView.current
+    val videoGestureListener = remember(player) {
+        PlayerVideoGestureListener(
+            context = context,
+            player = player,
+            onTap = { controlsVisible = !controlsVisible },
+            onDoubleTap = { x, width ->
+                player.seekBy(if (x < width / 2f) -SEEK_INTERVAL_MS else SEEK_INTERVAL_MS)
+                controlsVisible = true
+            },
+            onSpeedBoostChanged = { isSpeedBoostActive = it },
+            onSwipeSeekStarted = {
+                swipeSeekStartPositionMs = player.currentPosition.coerceAtLeast(0L)
+                swipeSeekPositionMs = swipeSeekStartPositionMs
+                swipeSeekDistancePx = 0f
+                isSwipeSeeking = player.duration > 0L
+                lastSwipeSeekRequestMs = 0L
+            },
+            onSwipeSeekDragged = { distancePx ->
+                swipeSeekDistancePx += distancePx
+                swipeSeekPositionMs = (
+                    swipeSeekStartPositionMs + swipeSeekDistancePx * SWIPE_SEEK_MS_PER_PIXEL
+                ).toLong().coerceIn(0L, player.duration.coerceAtLeast(0L))
+                val nowMs = SystemClock.elapsedRealtime()
+                if (
+                    isSwipeSeeking &&
+                        nowMs - lastSwipeSeekRequestMs >= SWIPE_SEEK_UPDATE_INTERVAL_MS
+                ) {
+                    player.seekTo(swipeSeekPositionMs)
+                    lastSwipeSeekRequestMs = nowMs
+                }
+            },
+            onSwipeSeekFinished = {
+                if (isSwipeSeeking) player.seekTo(swipeSeekPositionMs)
+                isSwipeSeeking = false
+                controlsVisible = true
+            },
+            shouldPassThroughToControls = { x, y, width, height ->
+                controlsVisible && (
+                    (y < height * 0.18f && (x < width * 0.24f || x > width * 0.76f)) ||
+                        (x in width * 0.4f..width * 0.6f && y in height * 0.35f..height * 0.65f) ||
+                        y > height * 0.72f
+                    )
+            },
+        )
+    }
 
     DisposableEffect(composeView, isPlaying) {
         composeView.keepScreenOn = isPlaying
@@ -174,48 +230,23 @@ fun PlayerScreen(
                         ),
                     )
                     this.player = player
+                    setOnTouchListener(videoGestureListener)
                 }
             },
-            update = { it.player = player },
+            update = {
+                it.player = player
+                it.setOnTouchListener(videoGestureListener)
+            },
         )
-        if (controlsVisible) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Spacer(modifier = Modifier.weight(0.22f))
-                Row(modifier = Modifier.fillMaxWidth().weight(0.56f)) {
-                    PlayerGestureTarget(
-                        modifier = Modifier.weight(0.42f).fillMaxSize(),
-                        player = player,
-                        seekOffsetMs = -SEEK_INTERVAL_MS,
-                        onTap = { controlsVisible = false },
-                        onInteraction = { controlsVisible = true },
-                        onSpeedBoostChanged = { isSpeedBoostActive = it },
-                    )
-                    Spacer(modifier = Modifier.weight(0.16f))
-                    PlayerGestureTarget(
-                        modifier = Modifier.weight(0.42f).fillMaxSize(),
-                        player = player,
-                        seekOffsetMs = SEEK_INTERVAL_MS,
-                        onTap = { controlsVisible = false },
-                        onInteraction = { controlsVisible = true },
-                        onSpeedBoostChanged = { isSpeedBoostActive = it },
-                    )
-                }
-                Spacer(modifier = Modifier.weight(0.22f))
-            }
-        } else {
-            PlayerGestureTarget(
-                modifier = Modifier.fillMaxSize(),
-                player = player,
-                onTap = { controlsVisible = true },
-                onInteraction = { controlsVisible = true },
-                onSpeedBoostChanged = { isSpeedBoostActive = it },
-            )
-        }
         if (controlsVisible) {
             PlayerControls(
                 isPlaying = isPlaying,
                 fileName = fileName,
-                playbackPositionMs = if (isScrubbing) scrubPositionMs else playbackPositionMs,
+                playbackPositionMs = when {
+                    isScrubbing -> scrubPositionMs
+                    isSwipeSeeking -> swipeSeekPositionMs
+                    else -> playbackPositionMs
+                },
                 durationMs = durationMs,
                 playbackError = playbackError,
                 onTogglePlayback = {
@@ -252,6 +283,17 @@ fun PlayerScreen(
                 style = MaterialTheme.typography.headlineSmall,
             )
         }
+        if (isSwipeSeeking) {
+            Text(
+                text = "${formatTime(swipeSeekPositionMs)} / ${formatTime(durationMs)}",
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .padding(16.dp),
+                color = Color.White,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+        }
     }
 
     if (isTrackSheetVisible) {
@@ -276,39 +318,91 @@ fun PlayerScreen(
     }
 }
 
-@Composable
-private fun PlayerGestureTarget(
-    modifier: Modifier,
-    player: ExoPlayer,
-    seekOffsetMs: Long? = null,
-    onTap: () -> Unit,
-    onInteraction: () -> Unit,
-    onSpeedBoostChanged: (Boolean) -> Unit,
-) {
-    Box(
-        modifier = modifier.pointerInput(player) {
-            detectTapGestures(
-                onTap = { onTap() },
-                onDoubleTap = { tapPosition ->
-                    val direction = seekOffsetMs
-                        ?: if (tapPosition.x < size.width / 2) -SEEK_INTERVAL_MS else SEEK_INTERVAL_MS
-                    player.seekBy(direction)
-                    onInteraction()
-                },
-                onLongPress = {
-                    if (player.isPlaying) {
-                        player.setPlaybackSpeed(2f)
-                        onSpeedBoostChanged(true)
-                    }
-                },
-                onPress = {
-                    tryAwaitRelease()
-                    player.setPlaybackSpeed(1f)
-                    onSpeedBoostChanged(false)
-                },
-            )
+private class PlayerVideoGestureListener(
+    context: android.content.Context,
+    private val player: ExoPlayer,
+    private val onTap: () -> Unit,
+    private val onDoubleTap: (x: Float, width: Int) -> Unit,
+    private val onSpeedBoostChanged: (Boolean) -> Unit,
+    private val onSwipeSeekStarted: () -> Unit,
+    private val onSwipeSeekDragged: (distancePx: Float) -> Unit,
+    private val onSwipeSeekFinished: () -> Unit,
+    private val shouldPassThroughToControls: (x: Float, y: Float, width: Int, height: Int) -> Boolean,
+) : View.OnTouchListener {
+    private var isSwipeSeeking = false
+    private var isSpeedBoostActive = false
+    private var isPassingThroughToControls = false
+    private var viewWidth = 0
+    private val detector = GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(event: MotionEvent): Boolean = true
+
+            override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
+                onTap()
+                return true
+            }
+
+            override fun onDoubleTap(event: MotionEvent): Boolean {
+                onDoubleTap(event.x, viewWidth)
+                return true
+            }
+
+            override fun onLongPress(event: MotionEvent) {
+                if (player.isPlaying) {
+                    player.setPlaybackSpeed(2f)
+                    isSpeedBoostActive = true
+                    onSpeedBoostChanged(true)
+                }
+            }
+
+            override fun onScroll(
+                downEvent: MotionEvent?,
+                moveEvent: MotionEvent,
+                distanceX: Float,
+                distanceY: Float,
+            ): Boolean {
+                if (!isSwipeSeeking && kotlin.math.abs(distanceX) <= kotlin.math.abs(distanceY)) return false
+                if (!isSwipeSeeking) {
+                    isSwipeSeeking = true
+                    onSwipeSeekStarted()
+                }
+                onSwipeSeekDragged(-distanceX)
+                return true
+            }
         },
     )
+
+    override fun onTouch(view: View, event: MotionEvent): Boolean {
+        viewWidth = view.width
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            isPassingThroughToControls = shouldPassThroughToControls(
+                event.x,
+                event.y,
+                view.width,
+                view.height,
+            )
+        }
+        if (isPassingThroughToControls) {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                isPassingThroughToControls = false
+            }
+            return false
+        }
+        detector.onTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            if (isSwipeSeeking) {
+                onSwipeSeekFinished()
+                isSwipeSeeking = false
+            }
+            if (isSpeedBoostActive) {
+                player.setPlaybackSpeed(1f)
+                isSpeedBoostActive = false
+                onSpeedBoostChanged(false)
+            }
+        }
+        return true
+    }
 }
 
 @Composable
