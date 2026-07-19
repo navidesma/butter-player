@@ -62,10 +62,10 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 - The `Pixel_Tablet` Android 16 AVD also saved H.264 progress, showed the resume prompt after a force-stop and reopening the same document, and restored the saved position after **Resume**.
 - The `Pixel_Tablet` Android 16 AVD accepted the supplied SRT in the external-subtitle picker, reloaded the H.264 video at its current position, and exposed the file as a selectable Media3 text track. The folder-match and Persian subtitle-rendering paths still need physical-tablet validation.
 - The physical Xiaomi Pad 7 (model `2410CRP4CG`, Android 16) successfully granted library media access, scanned its local MKV collection, saved/returned progress through **Last played**, and played a 720p HEVC item through `c2.qti.hevc.decoder` with zero dropped video frames during a five-second sampled interval. Earlier physical testing also confirmed the 1080p H.264 sample through `c2.qti.avc.decoder` and a 720p HEVC Main 10 sample through `c2.qti.hevc.decoder`.
-- On the physical Pad 7, the player-control overlay displayed correctly, the track sheet listed the embedded audio/subtitle choices, and a right-side double tap advanced playback while the overlay remained visible. Hold-to-play at 2× and timeline scrubbing remain to be manually verified.
+- On the physical Pad 7, the player-control overlay displayed correctly, the track sheet listed the embedded audio/subtitle choices, and a right-side double tap advanced playback while the overlay remained visible.
+- The remaining physical Pad 7 interaction matrix also passed: embedded subtitle selection, matching external SRT selection, audio-track switching, timeline release-to-seek, five-second double-tap seeking, and hold-for-2× playback all worked correctly.
 - Put local playback samples in the ignored `test-media/` directory. Do not commit media files, subtitles, screenshots containing personal information, or codec-test artifacts.
 
 ## Pending
 
 - Collect a small legal test corpus covering MP4/MKV, AVC/H.264 8-bit and 10-bit, HEVC/H.265 (including Main 10), multiple audio tracks, embedded subtitles, and matching external Persian subtitle files.
-- Manually validate hold-to-play at 2×, timeline scrubbing, track switching, external subtitle selection/folder matching, Persian subtitle rendering, and the remaining gesture matrix on the Xiaomi Pad 7; the emulator cannot validate its HEVC Main 10 hardware path.
