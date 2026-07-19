@@ -27,12 +27,16 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -78,6 +82,17 @@ fun LibraryScreen(
     onOpenVideo: () -> Unit,
     onSelectVideo: (uriString: String, displayName: String) -> Unit,
 ) {
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val trimmedSearchQuery = searchQuery.trim()
+    val isFiltering = hasVideoAccess && trimmedSearchQuery.isNotEmpty()
+    val matchesSearch = remember(trimmedSearchQuery) {
+        { displayName: String ->
+            trimmedSearchQuery.isEmpty() || displayName.contains(trimmedSearchQuery, ignoreCase = true)
+        }
+    }
+    val filteredVideos = if (isFiltering) videos.filter { matchesSearch(it.displayName) } else videos
+    val filteredMostRecent = if (isFiltering) mostRecent?.takeIf { matchesSearch(it.displayName) } else mostRecent
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -99,11 +114,37 @@ fun LibraryScreen(
             }
         }
 
+        if (hasVideoAccess && videos.isNotEmpty()) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                label = { Text("Search videos") },
+                singleLine = true,
+                trailingIcon = if (searchQuery.isNotEmpty()) {
+                    {
+                        TextButton(onClick = { searchQuery = "" }) {
+                            Text("Clear")
+                        }
+                    }
+                } else {
+                    null
+                },
+            )
+        }
+
         when {
             isLoading -> LoadingLibrary()
             !hasVideoAccess && mostRecent == null -> LibraryPermissionState(onRequestVideoAccess)
             videos.isEmpty() && mostRecent == null -> EmptyLibrary()
-            else -> LibraryList(videos, mostRecent, hasVideoAccess, onRequestVideoAccess, onSelectVideo)
+            else -> LibraryList(
+                videos = filteredVideos,
+                mostRecent = filteredMostRecent,
+                hasVideoAccess = hasVideoAccess,
+                isFiltering = isFiltering,
+                onRequestVideoAccess = onRequestVideoAccess,
+                onSelectVideo = onSelectVideo,
+            )
         }
     }
 }
@@ -150,6 +191,7 @@ private fun LibraryList(
     videos: List<LibraryVideo>,
     mostRecent: PlaybackProgress?,
     hasVideoAccess: Boolean,
+    isFiltering: Boolean,
     onRequestVideoAccess: () -> Unit,
     onSelectVideo: (uriString: String, displayName: String) -> Unit,
 ) {
@@ -158,6 +200,12 @@ private fun LibraryList(
         VideoThumbnailLoader(context.applicationContext)
     }
     LazyColumn(modifier = Modifier.fillMaxSize()) {
+        if (isFiltering && videos.isEmpty() && mostRecent == null) {
+            item {
+                Spacer(modifier = Modifier.height(24.dp))
+                Text("No matching videos", style = MaterialTheme.typography.titleMedium, color = Color.White)
+            }
+        }
         mostRecent?.let { progress ->
             item {
                 Spacer(modifier = Modifier.height(20.dp))
