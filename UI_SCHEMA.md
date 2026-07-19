@@ -26,7 +26,7 @@ This document covers the Android library, player interaction model, and local re
 - While the overlay is visible, Android's status and navigation bars are visible. When the overlay hides during active playback, both system bars hide for immersive video; Library always restores them.
 - The overlay has one central **Play** or **Pause** action, a concise filename, a timeline, elapsed/duration labels, and one **Tracks** entry point.
 - Timeline dragging keeps the overlay visible, changes the visual position immediately, and seeks only on release using closest-sync seeking to avoid repeated expensive decoder seeks.
-- Double-tap the unobstructed left or right video region to seek backward or forward five seconds. These gesture regions remain active while controls are shown; the central action, track button, and timeline retain touch priority.
+- Double-tap the unobstructed middle left or right video region to seek backward or forward five seconds. These gesture regions remain active while controls are shown; the central action, track button, timeline, and other bottom controls retain touch priority.
 - Hold while playing to temporarily use 2× playback; release restores normal speed.
 - The screen stays awake only while the player is actively playing. Pausing restores controls and lets Android's normal screen timeout apply.
 - The active player exposes a MediaSession for audio focus and system media buttons while the app is open.
@@ -36,8 +36,8 @@ This document covers the Android library, player interaction model, and local re
 
 - Progress is stored locally against the stable Android document URI, with no account or network synchronization.
 - The player records progress every five seconds and when playback stops or the user selects another file.
-- When reopening a document with a saved position at least ten seconds from both the start and the end, a concise dialog offers **Resume** and **Start over**.
-- Dismissing the dialog starts from the beginning. Near-complete videos begin from the start without a prompt.
+- When reopening a document with a saved position at least ten seconds from both the start and the end, playback resumes automatically.
+- A small **Start over** action appears above the left side of the timeline for three seconds; selecting it restarts playback at zero. Near-complete videos begin from the start without that action.
 
 ## Tracks
 

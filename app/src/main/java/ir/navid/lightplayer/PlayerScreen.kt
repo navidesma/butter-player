@@ -95,6 +95,8 @@ fun PlayerScreen(
     tracksVersion: Int,
     onSystemBarsVisible: (Boolean) -> Unit,
     onOpenLibrary: () -> Unit,
+    resumeStartOverRequestId: Int,
+    onStartOver: () -> Unit,
     externalSubtitleName: String?,
     hasSubtitleFolder: Boolean,
     onPickExternalSubtitle: () -> Unit,
@@ -109,6 +111,7 @@ fun PlayerScreen(
     var isPlaying by remember { mutableStateOf(player.isPlaying) }
     var scrubPositionMs by remember { mutableLongStateOf(0L) }
     var isScrubbing by remember { mutableStateOf(false) }
+    var isStartOverVisible by remember { mutableStateOf(false) }
     val composeView = LocalView.current
 
     DisposableEffect(composeView, isPlaying) {
@@ -140,6 +143,13 @@ fun PlayerScreen(
     LaunchedEffect(controlsVisible) {
         onSystemBarsVisible(controlsVisible)
     }
+    LaunchedEffect(resumeStartOverRequestId) {
+        if (resumeStartOverRequestId > 0) {
+            isStartOverVisible = true
+            delay(3_000L)
+            isStartOverVisible = false
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
@@ -164,28 +174,28 @@ fun PlayerScreen(
             update = { it.player = player },
         )
         if (controlsVisible) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 176.dp, bottom = 224.dp),
-            ) {
-                PlayerGestureTarget(
-                    modifier = Modifier.weight(0.42f).fillMaxSize(),
-                    player = player,
-                    seekOffsetMs = -SEEK_INTERVAL_MS,
-                    onTap = { controlsVisible = false },
-                    onInteraction = { controlsVisible = true },
-                    onSpeedBoostChanged = { isSpeedBoostActive = it },
-                )
-                Spacer(modifier = Modifier.weight(0.16f))
-                PlayerGestureTarget(
-                    modifier = Modifier.weight(0.42f).fillMaxSize(),
-                    player = player,
-                    seekOffsetMs = SEEK_INTERVAL_MS,
-                    onTap = { controlsVisible = false },
-                    onInteraction = { controlsVisible = true },
-                    onSpeedBoostChanged = { isSpeedBoostActive = it },
-                )
+            Column(modifier = Modifier.fillMaxSize()) {
+                Spacer(modifier = Modifier.weight(0.22f))
+                Row(modifier = Modifier.fillMaxWidth().weight(0.56f)) {
+                    PlayerGestureTarget(
+                        modifier = Modifier.weight(0.42f).fillMaxSize(),
+                        player = player,
+                        seekOffsetMs = -SEEK_INTERVAL_MS,
+                        onTap = { controlsVisible = false },
+                        onInteraction = { controlsVisible = true },
+                        onSpeedBoostChanged = { isSpeedBoostActive = it },
+                    )
+                    Spacer(modifier = Modifier.weight(0.16f))
+                    PlayerGestureTarget(
+                        modifier = Modifier.weight(0.42f).fillMaxSize(),
+                        player = player,
+                        seekOffsetMs = SEEK_INTERVAL_MS,
+                        onTap = { controlsVisible = false },
+                        onInteraction = { controlsVisible = true },
+                        onSpeedBoostChanged = { isSpeedBoostActive = it },
+                    )
+                }
+                Spacer(modifier = Modifier.weight(0.22f))
             }
         } else {
             PlayerGestureTarget(
@@ -222,6 +232,11 @@ fun PlayerScreen(
                 },
                 onOpenLibrary = onOpenLibrary,
                 onShowTracks = { isTrackSheetVisible = true },
+                showStartOver = isStartOverVisible,
+                onStartOver = {
+                    isStartOverVisible = false
+                    onStartOver()
+                },
             )
         }
         if (isSpeedBoostActive) {
@@ -302,6 +317,8 @@ private fun PlayerControls(
     onScrubFinished: () -> Unit,
     onOpenLibrary: () -> Unit,
     onShowTracks: () -> Unit,
+    showStartOver: Boolean,
+    onStartOver: () -> Unit,
 ) {
     val timelineInteractionSource = remember { MutableInteractionSource() }
     val isTimelinePressed by timelineInteractionSource.collectIsPressedAsState()
@@ -348,6 +365,15 @@ private fun PlayerControls(
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium,
             )
+            if (showStartOver) {
+                Button(
+                    modifier = Modifier.align(Alignment.Start),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    onClick = onStartOver,
+                ) {
+                    Text("Start over", style = MaterialTheme.typography.labelMedium)
+                }
+            }
             if (durationMs > 0L) {
                 Slider(
                     value = playbackPositionMs.toFloat().coerceIn(0f, durationMs.toFloat()),

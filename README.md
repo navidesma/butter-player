@@ -17,7 +17,7 @@ Current development version: `0.0.0`.
 - Uses a compact custom playback overlay with play/pause, release-to-seek timeline scrubbing that remains visible while held, five-second double-tap seeking, hold-for-2× playback, and embedded track selection.
 - Keeps the screen awake only during active playback. Video uses immersive system bars while controls are hidden; tapping to reveal controls also reveals safely inset status and navigation bars. Library keeps both bars visible without overlapping its header.
 - Uses an active MediaSession for audio focus and system media-button control while the app is open.
-- Saves local playback progress every five seconds and when playback pauses or a new file is chosen. Reopening a sufficiently watched document offers **Resume** or **Start over**.
+- Saves local playback progress every five seconds and when playback pauses or a new file is chosen. Reopening a sufficiently watched document resumes automatically and briefly offers **Start over** above the timeline.
 - Uses Vazirmatn for Media3 subtitle rendering, including external subtitles.
 
 ## Build and run
@@ -40,7 +40,7 @@ The Android 16 `Pixel_Tablet` AVD was used to build, install, launch, select, an
 
 The same emulator rendered later-video thumbnails at 30% of duration for its H.264 and standard HEVC samples. Its 10-bit HEVC sample used the neutral thumbnail fallback, consistent with that AVD's known decoder limitation.
 
-The same emulator was used to verify local resume persistence: after H.264 playback passed the ten-second threshold, force-stopping the app, reopening the same document, and choosing **Resume** restored the saved position. This validates the local data flow and UI; final playback-quality validation remains a physical-device task.
+The same emulator was used to verify local resume persistence: after H.264 playback passed the ten-second threshold, force-stopping the app and reopening the same document restored the saved position automatically. **Start over** appeared for three seconds and restarted playback at zero when selected. This validates the local data flow and UI; final playback-quality validation remains a physical-device task.
 
 The same emulator failed the 10-bit HEVC sample in `c2.goldfish.hevc.decoder`. This is an AVD codec limitation, not evidence about the Xiaomi Pad 7. The remaining audio-track, external-subtitle, seeking, and gesture checks were later confirmed on the physical tablet.
 

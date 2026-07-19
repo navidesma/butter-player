@@ -17,11 +17,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -142,10 +139,10 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     var mediaRequestId by remember { mutableIntStateOf(0) }
     var videoSelectionRequestId by remember { mutableIntStateOf(0) }
     var requestedStartPositionMs by remember { mutableLongStateOf(0L) }
-    var shouldOfferResume by remember { mutableStateOf(true) }
+    var shouldResumeSavedPosition by remember { mutableStateOf(true) }
     var playerStateVersion by remember { mutableIntStateOf(0) }
     var resumeCheckedRequestId by remember { mutableIntStateOf(-1) }
-    var pendingResume by remember { mutableStateOf<PlaybackProgress?>(null) }
+    var resumeStartOverRequestId by remember { mutableIntStateOf(0) }
     var hasVideoAccess by remember {
         mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED)
     }
@@ -192,7 +189,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     fun reloadWithExternalSubtitle(subtitle: ExternalSubtitle?, startPositionMs: Long) {
         externalSubtitle = subtitle
         requestedStartPositionMs = startPositionMs.coerceAtLeast(0L)
-        shouldOfferResume = false
+        shouldResumeSavedPosition = false
         mediaRequestId += 1
     }
 
@@ -204,7 +201,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         selectedName = displayName
         externalSubtitle = null
         requestedStartPositionMs = 0L
-        shouldOfferResume = true
+        shouldResumeSavedPosition = true
         scope.launch {
             val matchedSubtitle = withContext(Dispatchers.IO) {
                 context.findMatchingSubtitle(subtitleFolderUriString, displayName)
@@ -256,7 +253,6 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     LaunchedEffect(mediaRequestId) {
         selectedUriString?.let { uriString ->
             playbackError = null
-            pendingResume = null
             resumeCheckedRequestId = -1
             player.pause()
             player.setMediaItem(
@@ -288,21 +284,20 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
             progressSnapshot(selectedUriString, selectedName)?.let { progressRepository.save(it) }
         }
     }
-    LaunchedEffect(selectedUriString, mediaRequestId, playerStateVersion, shouldOfferResume) {
+    LaunchedEffect(selectedUriString, mediaRequestId, playerStateVersion, shouldResumeSavedPosition) {
         val uriString = selectedUriString ?: return@LaunchedEffect
         val requestId = mediaRequestId
         if (player.playbackState != Player.STATE_READY || resumeCheckedRequestId == requestId) return@LaunchedEffect
 
         resumeCheckedRequestId = requestId
-        val progress = if (shouldOfferResume) progressRepository.find(uriString) else null
+        val progress = if (shouldResumeSavedPosition) progressRepository.find(uriString) else null
         if (requestId != mediaRequestId) return@LaunchedEffect
 
         if (progress?.isResumable() == true) {
-            pendingResume = progress
-            player.pause()
-        } else {
-            player.play()
+            player.seekTo(progress.positionMs.coerceAtMost(player.duration.coerceAtLeast(0L)))
+            resumeStartOverRequestId += 1
         }
+        player.play()
     }
     DisposableEffect(player, selectedUriString, selectedName, externalSubtitle?.uriString) {
         val listener = object : Player.Listener {
@@ -342,7 +337,6 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         selectedUriString = null
         selectedName = null
         externalSubtitle = null
-        pendingResume = null
         libraryRefreshVersion += 1
     }
 
@@ -371,8 +365,12 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
                     selectedUriString = null
                     selectedName = null
                     externalSubtitle = null
-                    pendingResume = null
                     libraryRefreshVersion += 1
+                },
+                resumeStartOverRequestId = resumeStartOverRequestId,
+                onStartOver = {
+                    player.seekTo(0L)
+                    player.play()
                 },
                 externalSubtitleName = externalSubtitle?.displayName,
                 hasSubtitleFolder = subtitleFolderUriString != null,
@@ -387,39 +385,6 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         }
     }
 
-    pendingResume?.let { progress ->
-        ResumePlaybackDialog(
-            onStartOver = {
-                pendingResume = null
-                player.seekTo(0L)
-                player.play()
-            },
-            onResume = {
-                pendingResume = null
-                player.seekTo(progress.positionMs.coerceAtMost(player.duration.coerceAtLeast(0L)))
-                player.play()
-            },
-        )
-    }
-}
-
-@Composable
-private fun ResumePlaybackDialog(onStartOver: () -> Unit, onResume: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onStartOver,
-        title = { Text("Resume video?") },
-        text = { Text("Continue from where you stopped?") },
-        dismissButton = {
-            TextButton(onClick = onStartOver) {
-                Text("Start over")
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onResume) {
-                Text("Resume")
-            }
-        },
-    )
 }
 
 private fun PlaybackProgress.isResumable(): Boolean =
