@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +59,12 @@ data class LibraryVideo(
     val progress: PlaybackProgress?,
 )
 
+private enum class LibrarySort(val label: String) {
+    NEWEST("Newest"),
+    NAME("Name"),
+    DURATION("Duration"),
+}
+
 private class VideoThumbnailLoader(private val context: Context) {
     private val cache = object : LruCache<String, Bitmap>(24) {}
 
@@ -83,6 +91,9 @@ fun LibraryScreen(
     onSelectVideo: (uriString: String, displayName: String) -> Unit,
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedSortName by rememberSaveable { mutableStateOf(LibrarySort.NEWEST.name) }
+    var isSortMenuVisible by remember { mutableStateOf(false) }
+    val selectedSort = LibrarySort.valueOf(selectedSortName)
     val trimmedSearchQuery = searchQuery.trim()
     val isFiltering = hasVideoAccess && trimmedSearchQuery.isNotEmpty()
     val matchesSearch = remember(trimmedSearchQuery) {
@@ -92,6 +103,13 @@ fun LibraryScreen(
     }
     val filteredVideos = if (isFiltering) videos.filter { matchesSearch(it.displayName) } else videos
     val filteredMostRecent = if (isFiltering) mostRecent?.takeIf { matchesSearch(it.displayName) } else mostRecent
+    val sortedVideos = remember(filteredVideos, selectedSort) {
+        when (selectedSort) {
+            LibrarySort.NEWEST -> filteredVideos.sortedByDescending { it.modifiedAtEpochMs }
+            LibrarySort.NAME -> filteredVideos.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.displayName })
+            LibrarySort.DURATION -> filteredVideos.sortedByDescending { it.durationMs }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -105,6 +123,25 @@ fun LibraryScreen(
         ) {
             Text("Library", style = MaterialTheme.typography.headlineMedium, color = Color.White)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box {
+                    TextButton(onClick = { isSortMenuVisible = true }) {
+                        Text("Sort: ${selectedSort.label}")
+                    }
+                    DropdownMenu(
+                        expanded = isSortMenuVisible,
+                        onDismissRequest = { isSortMenuVisible = false },
+                    ) {
+                        LibrarySort.values().forEach { sort ->
+                            DropdownMenuItem(
+                                text = { Text(if (sort == selectedSort) "• ${sort.label}" else sort.label) },
+                                onClick = {
+                                    selectedSortName = sort.name
+                                    isSortMenuVisible = false
+                                },
+                            )
+                        }
+                    }
+                }
                 TextButton(onClick = onRefresh) {
                     Text("Refresh")
                 }
@@ -138,7 +175,7 @@ fun LibraryScreen(
             !hasVideoAccess && mostRecent == null -> LibraryPermissionState(onRequestVideoAccess)
             videos.isEmpty() && mostRecent == null -> EmptyLibrary()
             else -> LibraryList(
-                videos = filteredVideos,
+                videos = sortedVideos,
                 mostRecent = filteredMostRecent,
                 hasVideoAccess = hasVideoAccess,
                 isFiltering = isFiltering,

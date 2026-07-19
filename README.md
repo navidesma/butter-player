@@ -6,7 +6,7 @@ Current development version: `0.0.0`.
 
 ## Current slice
 
-- Opens to a local library that reads Android `MediaStore` videos after the user grants scoped video-media access. It offers filename search, shows a last-played entry and watch progress, and can refresh newly copied media; the document picker remains available for files outside that library.
+- Opens to a local library that reads Android `MediaStore` videos after the user grants scoped video-media access. It offers filename search and newest/name/duration sorting, shows a last-played entry and watch progress, and can refresh newly copied media; the document picker remains available for files outside that library.
 - Generates compact, lazy-loaded video thumbnail frames in the local library; files whose preview frame cannot decode retain a neutral placeholder.
 - Uses an adaptive launcher icon with Android themed-icon support.
 - Opens local video files with the Android system document picker.
