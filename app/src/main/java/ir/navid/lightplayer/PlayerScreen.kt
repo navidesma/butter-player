@@ -2,6 +2,8 @@ package ir.navid.lightplayer
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -112,8 +114,8 @@ fun PlayerScreen(
             delay(250)
         }
     }
-    LaunchedEffect(controlsVisible, isPlaying) {
-        if (controlsVisible && isPlaying) {
+    LaunchedEffect(controlsVisible, isPlaying, isScrubbing) {
+        if (controlsVisible && isPlaying && !isScrubbing) {
             delay(CONTROL_HIDE_DELAY_MS)
             controlsVisible = false
         }
@@ -188,6 +190,10 @@ fun PlayerScreen(
                 onScrub = { positionMs ->
                     isScrubbing = true
                     scrubPositionMs = positionMs
+                },
+                onScrubStarted = {
+                    isScrubbing = true
+                    scrubPositionMs = playbackPositionMs
                 },
                 onScrubFinished = {
                     player.seekTo(scrubPositionMs)
@@ -272,10 +278,18 @@ private fun PlayerControls(
     playbackError: String?,
     onTogglePlayback: () -> Unit,
     onScrub: (Long) -> Unit,
+    onScrubStarted: () -> Unit,
     onScrubFinished: () -> Unit,
     onOpenLibrary: () -> Unit,
     onShowTracks: () -> Unit,
 ) {
+    val timelineInteractionSource = remember { MutableInteractionSource() }
+    val isTimelinePressed by timelineInteractionSource.collectIsPressedAsState()
+
+    LaunchedEffect(isTimelinePressed) {
+        if (isTimelinePressed) onScrubStarted()
+    }
+
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.SpaceBetween,
@@ -315,6 +329,7 @@ private fun PlayerControls(
                     onValueChange = { onScrub(it.toLong()) },
                     onValueChangeFinished = onScrubFinished,
                     valueRange = 0f..durationMs.toFloat(),
+                    interactionSource = timelineInteractionSource,
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(formatTime(playbackPositionMs), color = Color.White, style = MaterialTheme.typography.labelMedium)

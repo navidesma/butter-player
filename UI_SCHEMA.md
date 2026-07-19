@@ -8,6 +8,7 @@ This document covers the Android library, player interaction model, and local re
 - With access, it reads videos from `MediaStore` and lists them by most recently modified. Each row shows a lazy-loaded 16:9 video preview, filename, duration, and watched percentage/progress bar when local progress exists. A neutral thumbnail placeholder remains when Android cannot decode a preview frame.
 - **Last played** appears above the library when a saved playback record exists, including document-picker selections retained through their persisted URI grant.
 - **Open video** always opens the Android document picker and remains available when access is denied or no media is found.
+- **Refresh** reloads the scoped media list and local progress, so videos copied to the device while the app is open appear immediately.
 - Selecting a video opens the existing player. The labelled **Library** control and Android Back return to the list after saving the current position.
 
 ## Entry state
@@ -21,7 +22,7 @@ This document covers the Android library, player interaction model, and local re
 - Video fills the available window and preserves its aspect ratio; the application does not force orientation.
 - A control overlay appears on entry and after a single tap. It hides automatically while playing.
 - The overlay has one central **Play** or **Pause** action, a concise filename, a timeline, elapsed/duration labels, and one **Tracks** entry point.
-- Timeline dragging changes the visual position immediately but seeks only on release, using closest-sync seeking to avoid repeated expensive decoder seeks.
+- Timeline dragging keeps the overlay visible, changes the visual position immediately, and seeks only on release using closest-sync seeking to avoid repeated expensive decoder seeks.
 - Double-tap the unobstructed left or right video region to seek backward or forward five seconds. These gesture regions remain active while controls are shown; the central action, track button, and timeline retain touch priority.
 - Hold while playing to temporarily use 2× playback; release restores normal speed.
 - A concise playback error appears in the control area when the selected file cannot decode.

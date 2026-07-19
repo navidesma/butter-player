@@ -6,7 +6,7 @@ Current development version: `0.0.0`.
 
 ## Current slice
 
-- Opens to a local library that reads Android `MediaStore` videos after the user grants scoped video-media access. It shows a last-played entry and watch progress; the document picker remains available for files outside that library.
+- Opens to a local library that reads Android `MediaStore` videos after the user grants scoped video-media access. It shows a last-played entry and watch progress, and can refresh newly copied media; the document picker remains available for files outside that library.
 - Generates compact, lazy-loaded video thumbnail frames in the local library; files whose preview frame cannot decode retain a neutral placeholder.
 - Uses an adaptive launcher icon with Android themed-icon support.
 - Opens local video files with the Android system document picker.
@@ -14,7 +14,7 @@ Current development version: `0.0.0`.
 - Plays through the platform decoder stack with Media3 decoder fallback and extensions disabled.
 - Shows the system's embedded subtitle rendering and a concise playback error if decoding fails.
 - Supports external SRT, WebVTT, ASS, and SSA subtitles through the Tracks sheet. A subtitle folder can be retained for automatic same-name matching under Android scoped storage.
-- Uses a compact custom playback overlay with play/pause, release-to-seek timeline scrubbing, five-second double-tap seeking, hold-for-2× playback, and embedded track selection.
+- Uses a compact custom playback overlay with play/pause, release-to-seek timeline scrubbing that remains visible while held, five-second double-tap seeking, hold-for-2× playback, and embedded track selection.
 - Saves local playback progress every five seconds and when playback pauses or a new file is chosen. Reopening a sufficiently watched document offers **Resume** or **Start over**.
 - Uses Vazirmatn for Media3 subtitle rendering, including external subtitles.
 

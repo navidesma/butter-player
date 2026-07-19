@@ -74,6 +74,7 @@ fun LibraryScreen(
     isLoading: Boolean,
     hasVideoAccess: Boolean,
     onRequestVideoAccess: () -> Unit,
+    onRefresh: () -> Unit,
     onOpenVideo: () -> Unit,
     onSelectVideo: (uriString: String, displayName: String) -> Unit,
 ) {
@@ -88,8 +89,13 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text("Library", style = MaterialTheme.typography.headlineMedium, color = Color.White)
-            TextButton(onClick = onOpenVideo) {
-                Text("Open video")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onRefresh) {
+                    Text("Refresh")
+                }
+                TextButton(onClick = onOpenVideo) {
+                    Text("Open video")
+                }
             }
         }
 

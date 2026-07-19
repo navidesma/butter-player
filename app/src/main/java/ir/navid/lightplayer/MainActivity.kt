@@ -318,6 +318,7 @@ private fun LightPlayerApp() {
                 isLoading = isLibraryLoading,
                 hasVideoAccess = hasVideoAccess,
                 onRequestVideoAccess = { requestVideoAccess.launch(Manifest.permission.READ_MEDIA_VIDEO) },
+                onRefresh = { libraryRefreshVersion += 1 },
                 onOpenVideo = { openVideo.launch(ACCEPTED_VIDEO_MIME_TYPES) },
                 onSelectVideo = { uriString, displayName -> selectVideo(uriString, displayName) },
             )
