@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -432,6 +433,8 @@ fun PlayerScreen(
                 text = "${formatTime(swipeSeekPositionMs)} / ${formatTime(durationMs)}",
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .offset(y = (-72).dp)
+                    .zIndex(2f)
                     .background(Color.Black.copy(alpha = 0.72f))
                     .padding(16.dp),
                 color = Color.White,
@@ -835,17 +838,18 @@ private fun ExoPlayer.trackOptions(trackType: Int): List<TrackOption> =
         .flatMap { group ->
             (0 until group.length)
                 .filter { trackIndex -> group.isTrackSupported(trackIndex) }
-                .map { trackIndex ->
-                    val format = group.getTrackFormat(trackIndex)
-                    TrackOption(
-                        trackType = trackType,
-                        trackGroup = group.mediaTrackGroup,
-                        trackIndex = trackIndex,
-                        label = format.trackLabel(trackType, trackIndex),
-                        preferenceKey = format.trackPreferenceKey(),
-                        isSelected = group.isTrackSelected(trackIndex),
-                    )
-                }
+                .map { trackIndex -> group to trackIndex }
+        }
+        .mapIndexed { optionIndex, (group, trackIndex) ->
+            val format = group.getTrackFormat(trackIndex)
+            TrackOption(
+                trackType = trackType,
+                trackGroup = group.mediaTrackGroup,
+                trackIndex = trackIndex,
+                label = format.trackLabel(trackType, optionIndex),
+                preferenceKey = format.trackPreferenceKey(),
+                isSelected = group.isTrackSelected(trackIndex),
+            )
         }
 
 private fun ExoPlayer.selectTrack(option: TrackOption) {
@@ -909,14 +913,22 @@ private fun ExoPlayer.seekBy(offsetMs: Long) {
     seekTo((currentPosition + offsetMs).coerceIn(0L, maximumPosition))
 }
 
-private fun Format.trackLabel(trackType: Int, trackIndex: Int): String =
-    label
-        ?: language?.let { languageCode ->
-            Locale.forLanguageTag(languageCode).displayLanguage.replaceFirstChar { firstCharacter ->
+private fun Format.trackLabel(trackType: Int, trackIndex: Int): String {
+    val embeddedLabel = label?.trim().orEmpty()
+    if (embeddedLabel.isNotEmpty()) return embeddedLabel
+
+    val languageCode = language?.trim().orEmpty()
+    if (languageCode.isNotEmpty() && languageCode != C.LANGUAGE_UNDETERMINED) {
+        val languageLabel = Locale.forLanguageTag(languageCode).displayLanguage.trim()
+        if (languageLabel.isNotEmpty()) {
+            return languageLabel.replaceFirstChar { firstCharacter ->
                 firstCharacter.titlecase(Locale.getDefault())
             }
         }
-        ?: if (trackType == C.TRACK_TYPE_AUDIO) "Audio ${trackIndex + 1}" else "Subtitle ${trackIndex + 1}"
+    }
+
+    return if (trackType == C.TRACK_TYPE_AUDIO) "Audio ${trackIndex + 1}" else "Subtitle ${trackIndex + 1}"
+}
 
 private fun Format.trackPreferenceKey(): String =
     id?.let { trackId -> "id:$trackId" }

@@ -27,7 +27,7 @@ This document covers the Android library, player interaction model, and local re
 - While the overlay is visible, Android's status and navigation bars are visible. When the overlay hides during active playback, both system bars hide for immersive video; Library always restores them.
 - The overlay has one central **Play** or **Pause** action, a concise filename, a timeline, elapsed/duration labels, and one **Tracks** entry point.
 - Timeline dragging keeps the overlay visible, changes the visual position immediately, and seeks only on release using closest-sync seeking to avoid repeated expensive decoder seeks.
-- Swipe horizontally across the unobstructed video area to update the video at the target time during the drag. Seeks are rate-limited to keep the decoder responsive, with one final precise seek on release. The overlay controls keep touch priority, so the Library, Tracks, playback action, and timeline remain directly usable while shown.
+- Swipe horizontally across the unobstructed video area to update the video at the target time during the drag. Seeks are rate-limited to keep the decoder responsive, with one final precise seek on release. A live timestamp preview appears above the central playback action while the swipe is active. The overlay controls keep touch priority, so the Library, Tracks, playback action, and timeline remain directly usable while shown.
 - Swipe vertically on the left side of the unobstructed video area to adjust brightness. The selected app-window brightness is saved once the gesture ends and restored for later videos and app launches; it is not a per-video setting.
 - Swipe vertically on the right side to adjust Android's media volume. Both vertical gestures show their current percentage while active.
 - Double-tap the unobstructed middle left or right video region to seek backward or forward five seconds. These gesture regions remain active while controls are shown; the central action, track button, timeline, and other bottom controls retain touch priority.
@@ -49,7 +49,7 @@ This document covers the Android library, player interaction model, and local re
 - **Tracks** opens one bottom sheet with audio and subtitle choices.
 - One audio track can be active. Subtitle tracks can be selected or disabled.
 - The selected audio track and subtitle choice are restored per video URI. This includes **No subtitles** and a manually picked external subtitle whose persisted Android URI remains available; if a remembered embedded track no longer exists, playback uses the media default instead.
-- Track labels prefer embedded labels, then language, then a short numbered fallback.
+- Track labels prefer nonblank embedded labels, then language, then a short numbered fallback.
 - The same sheet provides **Pick subtitle** for SRT, WebVTT, ASS, and SSA files; the selected file is attached at the current playback position and selected over an embedded default subtitle.
 - **Choose subtitle folder** retains a scoped folder grant. When a later video has the same basename as a supported subtitle in that folder, the external subtitle is attached automatically.
 - The selected external filename is shown with a **Clear external subtitle** action. The sheet scrolls or expands when its track list exceeds the available space.

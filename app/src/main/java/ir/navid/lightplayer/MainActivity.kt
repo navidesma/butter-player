@@ -53,10 +53,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.abs
 
 private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
 private const val MINIMUM_RESUME_POSITION_MS = 10_000L
 private const val RESUME_END_MARGIN_MS = 10_000L
+private const val RESUME_DURATION_TOLERANCE_MS = 5_000L
 private const val SUBTITLE_FOLDER_PREFERENCES = "subtitle_settings"
 private const val SUBTITLE_FOLDER_URI_KEY = "subtitle_folder_uri"
 private const val LIBRARY_PREFERENCES = "library_settings"
@@ -201,7 +203,8 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     }
     fun progressSnapshot(uriString: String?, displayName: String?): PlaybackProgress? {
         val durationMs = player.duration
-        if (uriString == null || durationMs <= 0L) return null
+        val currentMediaUriString = player.currentMediaItem?.localConfiguration?.uri?.toString()
+        if (uriString == null || currentMediaUriString != uriString || durationMs <= 0L) return null
 
         return PlaybackProgress(
             uri = uriString,
@@ -359,14 +362,21 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     LaunchedEffect(selectedUriString, mediaRequestId, playerStateVersion, shouldResumeSavedPosition) {
         val uriString = selectedUriString ?: return@LaunchedEffect
         val requestId = mediaRequestId
-        if (player.playbackState != Player.STATE_READY || resumeCheckedRequestId == requestId) return@LaunchedEffect
+        val currentMediaUriString = player.currentMediaItem?.localConfiguration?.uri?.toString()
+        if (
+            player.playbackState != Player.STATE_READY ||
+                currentMediaUriString != uriString ||
+                resumeCheckedRequestId == requestId
+        ) {
+            return@LaunchedEffect
+        }
 
         resumeCheckedRequestId = requestId
         val progress = if (shouldResumeSavedPosition) progressRepository.find(uriString) else null
         if (requestId != mediaRequestId) return@LaunchedEffect
 
-        if (progress?.isResumable() == true) {
-            player.seekTo(progress.positionMs.coerceAtMost(player.duration.coerceAtLeast(0L)))
+        if (progress?.isResumableFor(player.duration) == true) {
+            player.seekTo(progress.positionMs)
             resumeStartOverRequestId += 1
         }
         player.play()
@@ -499,8 +509,12 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
 
 }
 
-private fun PlaybackProgress.isResumable(): Boolean =
-    positionMs >= MINIMUM_RESUME_POSITION_MS && durationMs - positionMs >= RESUME_END_MARGIN_MS
+private fun PlaybackProgress.isResumableFor(currentDurationMs: Long): Boolean =
+    currentDurationMs > 0L &&
+        abs(durationMs - currentDurationMs) <= RESUME_DURATION_TOLERANCE_MS &&
+        positionMs >= MINIMUM_RESUME_POSITION_MS &&
+        durationMs - positionMs >= RESUME_END_MARGIN_MS &&
+        currentDurationMs - positionMs >= RESUME_END_MARGIN_MS
 
 private fun Uri.mediaItemWithExternalSubtitle(
     externalSubtitle: ExternalSubtitle?,

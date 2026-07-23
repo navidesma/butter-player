@@ -11,7 +11,7 @@ Current development version: `0.0.0`.
 - Uses an adaptive launcher icon with Android themed-icon support.
 - Opens local video files with the Android system document picker.
 - Accepts standard video types plus Matroska document types, allowing MKV selection.
-- Plays through the platform decoder stack with Media3 decoder fallback and extensions disabled.
+- Plays through the platform `MediaCodec` decoder stack with Media3 decoder fallback and extensions disabled. Hardware-backed video decoding is verified on the Xiaomi Pad 7 for the tested H.264 and HEVC samples; the app does not currently reject a platform-selected software codec for an unsupported or unusual format.
 - Shows the system's embedded subtitle rendering and a concise playback error if decoding fails.
 - Supports external SRT, WebVTT, ASS, and SSA subtitles through the Tracks sheet. A subtitle folder can be retained for automatic same-name matching under Android scoped storage.
 - Uses a compact custom playback overlay with play/pause, release-to-seek timeline scrubbing that remains visible while held, real-time horizontal swipe-to-seek, left-side brightness and right-side media-volume swipes, five-second double-tap seeking, hold-for-2× playback, and embedded track selection. Playback brightness is saved app-wide, rather than per video.
@@ -65,6 +65,8 @@ The same physical device was used to open the player-control overlay, list embed
 The Pad 7 also verified real-time horizontal swipe seeking, left-side brightness adjustment with saved app-wide brightness, and right-side Android media-volume adjustment. The H.264 stream briefly buffered after the continuous seek, then resumed playback normally.
 
 The remaining Pad 7 interaction checks passed: embedded subtitle selection, matching external SRT selection, persisted-folder automatic matching and Persian rendering, audio-track switching, release-to-seek timeline scrubbing, five-second double-tap seeking, and hold-for-2× playback. The display stayed awake only during active playback; immersive/system-bar transitions and MediaSession media-button pause/resume also passed.
+
+The latest Pad 7 regression check also confirmed that the live swipe-seek timestamp appears above the central playback action, and that opening a video through a fresh document-picker URI starts near zero rather than at the video end. No playback errors were logged during the check.
 
 ## Next considerations
 
