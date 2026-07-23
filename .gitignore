@@ -9,10 +9,6 @@ local.properties
 .idea/
 *.iml
 
-# Local signing material
-*.jks
-*.keystore
-
 # Local media corpus for playback testing (keep the placeholder tracked)
 test-media/*
 !test-media/.gitkeep

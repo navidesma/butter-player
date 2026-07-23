@@ -38,7 +38,7 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 - Build with the Android Studio-bundled JDK compatible with the selected Android Gradle Plugin, and the installed Android SDK platform 36.1 when available.
 - The existing Android Studio Android 16 tablet AVD is the primary emulator target.
 - If a future local development service must be reached from the emulator, use `http://10.0.2.2:<port>/`; `localhost` in the emulator refers to the emulator itself. For a USB-connected physical device, `adb reverse tcp:<port> tcp:<port>` permits use of `http://127.0.0.1:<port>/`.
-- Keep machine-local proxy, SDK, and signing configuration out of version control.
+- Keep machine-local proxy and SDK configuration out of version control. Per the user's explicit personal-use decision, the self-signed release key and its configuration are versioned at `signing/light-player-release.jks` and `release-signing.properties`; preserve them so later APKs can update an installed copy.
 
 ## Design requirements
 
@@ -60,7 +60,7 @@ Light Player is a lightweight, local-first Android tablet video player, initiall
 
 ## Validation
 
-- Build with `gradlew.bat :app:assembleDebug` for device testing and `gradlew.bat :app:assembleRelease` to validate the optimized release artifact.
+- Build with `gradlew.bat :app:assembleDebug` for device testing and `gradlew.bat :app:assembleRelease` to validate the signed, optimized release APK at `app/build/outputs/apk/release/app-release.apk`.
 - Test playback behavior and subtitle rendering with representative real media files on the Xiaomi Pad 7 before calling a feature complete.
 - The `Pixel_Tablet` Android 16 AVD successfully played the 1080p H.264 MKV sample with embedded subtitles using `c2.goldfish.h264.decoder`. Its 10-bit HEVC playback failed in `c2.goldfish.hevc.decoder`; treat this as an emulator limitation and do not use it to assess the Xiaomi Pad 7.
 - The `Pixel_Tablet` Android 16 AVD saved H.264 progress, resumed automatically after a force-stop and reopening the same document, displayed **Start over** for three seconds, and restarted playback at zero when that action was chosen.

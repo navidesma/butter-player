@@ -35,7 +35,7 @@ Current development version: `0.0.0`.
 
 4. Install `app\build\outputs\apk\debug\app-debug.apk` on an Android 16 device or the `Pixel_Tablet` AVD.
 
-For an optimized release artifact, run `.\gradlew.bat :app:assembleRelease`. The resulting unsigned APK is at `app\build\outputs\apk\release\app-release-unsigned.apk`; sign it before distribution.
+For the optimized, signed personal release APK, run `.\gradlew.bat :app:assembleRelease`. R8 minification and resource shrinking are enabled. The output is `app\build\outputs\apk\release\app-release.apk`, ready for manual installation on an Android 16 device. Its self-signed keystore and signing configuration are intentionally tracked at `signing/light-player-release.jks` and `release-signing.properties` so future builds can update an installed copy. Keep both files unchanged and private to this personal project.
 
 `test-media/` is intentionally ignored by Git. It holds local samples only.
 
