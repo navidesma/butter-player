@@ -7,11 +7,12 @@ Current development version: `0.0.0`.
 ## Current slice
 
 - Opens to a local folder-first library that reads Android `MediaStore` videos after the user grants scoped video-media access. It shows only folders with videos, then only the videos directly inside the opened folder; search and newest/name/duration sorting apply within that folder. The last-played video is marked in its own folder, the last opened folder is restored after relaunch, and the document picker remains available for individual files.
-- Generates compact, lazy-loaded video thumbnail frames from 30% through each video in the local library; files whose preview frame cannot decode retain a neutral placeholder.
+- Generates compact, lazy-loaded video thumbnail frames from 30% through each video in the local library. At most two frame extractions run at once and off-screen requests cancel while waiting; files whose preview frame cannot decode retain a neutral placeholder.
 - Uses an adaptive launcher icon with Android themed-icon support.
 - Opens local video files with the Android system document picker.
 - Accepts standard video types plus Matroska document types, allowing MKV selection.
 - Plays through the platform `MediaCodec` decoder stack with Media3 decoder fallback and extensions disabled. Hardware-backed video decoding is verified on the Xiaomi Pad 7 for the tested H.264 and HEVC samples; the app does not currently reject a platform-selected software codec for an unsupported or unusual format.
+- Logs selected video decoder, decoder initialization, initial buffering, first-frame rendering, and dropped-frame intervals under the `LightPlayerPlayback` log tag for physical-device performance checks.
 - Shows the system's embedded subtitle rendering and a concise playback error if decoding fails.
 - Supports external SRT, WebVTT, ASS, and SSA subtitles through the Tracks sheet. A subtitle folder can be retained for automatic same-name matching under Android scoped storage.
 - Uses a compact custom playback overlay with play/pause, release-to-seek timeline scrubbing that remains visible while held, real-time horizontal swipe-to-seek, left-side brightness and right-side media-volume swipes, five-second double-tap seeking, hold-for-2× playback, and embedded track selection. Playback brightness is saved app-wide, rather than per video.
@@ -33,6 +34,8 @@ Current development version: `0.0.0`.
    ```
 
 4. Install `app\build\outputs\apk\debug\app-debug.apk` on an Android 16 device or the `Pixel_Tablet` AVD.
+
+For an optimized release artifact, run `.\gradlew.bat :app:assembleRelease`. The resulting unsigned APK is at `app\build\outputs\apk\release\app-release-unsigned.apk`; sign it before distribution.
 
 `test-media/` is intentionally ignored by Git. It holds local samples only.
 
@@ -67,6 +70,8 @@ The Pad 7 also verified real-time horizontal swipe seeking, left-side brightness
 The remaining Pad 7 interaction checks passed: embedded subtitle selection, matching external SRT selection, persisted-folder automatic matching and Persian rendering, audio-track switching, release-to-seek timeline scrubbing, five-second double-tap seeking, and hold-for-2× playback. The display stayed awake only during active playback; immersive/system-bar transitions and MediaSession media-button pause/resume also passed.
 
 The latest Pad 7 regression check also confirmed that the live swipe-seek timestamp appears above the central playback action, and that opening a video through a fresh document-picker URI starts near zero rather than at the video end. No playback errors were logged during the check.
+
+The current Pad 7 performance instrumentation reported `c2.qti.hevc.decoder`, 115 ms decoder initialization, first-frame rendering, and 543 ms initial buffering for the sampled HEVC video. The test video was then paused.
 
 ## Next considerations
 

@@ -51,6 +51,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
@@ -77,15 +81,22 @@ private enum class LibrarySort(val label: String) {
 
 private class VideoThumbnailLoader(private val context: Context) {
     private val cache = object : LruCache<String, Bitmap>(24) {}
+    private val extractionSemaphore = Semaphore(permits = 2)
 
-    fun load(uriString: String): Bitmap? {
+    suspend fun load(uriString: String): Bitmap? {
         cache.get(uriString)?.let { return it }
-        val uri = Uri.parse(uriString)
 
-        val thumbnail = extractVideoFrame(uri)
-            ?: runCatching { context.contentResolver.loadThumbnail(uri, Size(192, 108), null) }.getOrNull()
-        return thumbnail?.also { bitmap ->
-            cache.put(uriString, bitmap)
+        return extractionSemaphore.withPermit {
+            cache.get(uriString)?.let { return@withPermit it }
+            currentCoroutineContext().ensureActive()
+
+            val uri = Uri.parse(uriString)
+            val thumbnail = extractVideoFrame(uri)
+                ?: runCatching { context.contentResolver.loadThumbnail(uri, Size(192, 108), null) }.getOrNull()
+            currentCoroutineContext().ensureActive()
+            thumbnail?.also { bitmap ->
+                cache.put(uriString, bitmap)
+            }
         }
     }
 
@@ -465,21 +476,25 @@ private fun progressPercent(progress: PlaybackProgress): Int = (playbackFraction
 
 private fun List<LibraryVideo>.childFoldersAt(currentFolderPath: String): List<LibraryFolder> {
     val currentSegments = currentFolderPath.pathSegments()
-    return asSequence()
-        .map { it.relativePath.pathSegments() }
-        .filter { segments -> segments.size > currentSegments.size && segments.hasPrefix(currentSegments) }
-        .map { segments -> segments.take(currentSegments.size + 1) }
-        .distinct()
-        .map { segments ->
-            val path = segments.joinToString("/")
+    val videoCountsByFolder = linkedMapOf<List<String>, Int>()
+
+    forEach { video ->
+        val segments = video.relativePath.pathSegments()
+        if (segments.size <= currentSegments.size || !segments.hasPrefix(currentSegments)) return@forEach
+
+        val childSegments = segments.take(currentSegments.size + 1)
+        videoCountsByFolder[childSegments] = (videoCountsByFolder[childSegments] ?: 0) + 1
+    }
+
+    return videoCountsByFolder
+        .map { (segments, videoCount) ->
             LibraryFolder(
-                path = path,
+                path = segments.joinToString("/"),
                 displayName = segments.last(),
-                videoCount = count { video -> video.relativePath == path || video.relativePath.startsWith("$path/") },
+                videoCount = videoCount,
             )
         }
         .sortedBy { it.displayName.lowercase(Locale.ROOT) }
-        .toList()
 }
 
 private fun String.pathSegments(): List<String> =

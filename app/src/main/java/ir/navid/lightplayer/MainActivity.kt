@@ -191,8 +191,13 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
                 setSeekParameters(SeekParameters.CLOSEST_SYNC)
             }
     }
+    val playbackDiagnostics = remember { PlaybackDiagnostics() }
     val mediaSession = remember(context, player) {
         MediaSession.Builder(context, player).build()
+    }
+    DisposableEffect(player, playbackDiagnostics) {
+        player.addAnalyticsListener(playbackDiagnostics)
+        onDispose { player.removeAnalyticsListener(playbackDiagnostics) }
     }
     DisposableEffect(lifecycleOwner, player) {
         val observer = LifecycleEventObserver { _, event ->

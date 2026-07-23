@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -200,6 +201,7 @@ fun PlayerScreen(
     var volumeGestureValue by remember { mutableLongStateOf(0L) }
     var gestureAdjustment by remember { mutableStateOf<GestureAdjustment?>(null) }
     var isStartOverVisible by remember { mutableStateOf(false) }
+    val shouldUpdatePlayerPosition by rememberUpdatedState(!isScrubbing && !isSwipeSeeking)
     val context = LocalContext.current
     val activity = context.findActivity()
     val brightnessController = remember(context.applicationContext) {
@@ -327,13 +329,34 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(player) {
-        while (isActive) {
-            if (!isScrubbing) {
-                playbackPositionMs = player.currentPosition.coerceAtLeast(0L)
-            }
+    DisposableEffect(player) {
+        fun syncPlayerState() {
             durationMs = player.duration.coerceAtLeast(0L)
             isPlaying = player.isPlaying
+            if (shouldUpdatePlayerPosition) {
+                playbackPositionMs = player.currentPosition.coerceAtLeast(0L)
+            }
+        }
+
+        val listener = object : androidx.media3.common.Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                syncPlayerState()
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                syncPlayerState()
+            }
+        }
+        player.addListener(listener)
+        syncPlayerState()
+        onDispose { player.removeListener(listener) }
+    }
+    LaunchedEffect(player, controlsVisible, isPlaying, isScrubbing, isSwipeSeeking) {
+        if (!controlsVisible || !isPlaying || isScrubbing || isSwipeSeeking) return@LaunchedEffect
+
+        while (isActive && player.isPlaying) {
+            playbackPositionMs = player.currentPosition.coerceAtLeast(0L)
+            durationMs = player.duration.coerceAtLeast(0L)
             delay(250)
         }
     }
