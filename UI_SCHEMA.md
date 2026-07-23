@@ -4,6 +4,7 @@ This document covers the Android library, player interaction model, and local re
 
 ## Library
 
+- The app uses a dark teal theme centered on `#097969`; primary controls, selection, progress, and Android accent surfaces use this color, while deep teal surfaces preserve contrast for video metadata and controls.
 - The application opens to **Library**. It requests Android's scoped video-media access only when the user chooses to browse the device.
 - With access, it reads `MediaStore` videos into their real relative-path hierarchy. A folder appears only when it or a descendant contains a video; opening it shows only its direct child folders and direct videos, never a flattened all-media list. Each video row shows a lazy-loaded 16:9 preview from 30% through the video, filename, duration, and watched percentage/progress bar when local progress exists. A neutral thumbnail placeholder remains when Android cannot decode a preview frame.
 - The last opened folder is restored after relaunch. **Up** is the explicit parent-folder control; Android Back is consumed on every library page, so it neither changes folder nor closes the application.

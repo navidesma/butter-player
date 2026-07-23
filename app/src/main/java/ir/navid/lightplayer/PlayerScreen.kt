@@ -152,8 +152,8 @@ fun EmptyPlayerState(hardwareSupport: String, onOpenVideo: () -> Unit) {
             modifier = Modifier.widthIn(max = 560.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(text = "Light Player", style = MaterialTheme.typography.headlineMedium, color = Color.White)
-            Text(text = hardwareSupport, style = MaterialTheme.typography.bodyMedium, color = Color.LightGray)
+            Text(text = "Light Player", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+            Text(text = hardwareSupport, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.height(8.dp))
             Button(onClick = onOpenVideo) {
                 Text("Open video")
@@ -446,8 +446,8 @@ fun PlayerScreen(
         if (isSpeedBoostActive) {
             Text(
                 text = "2×",
-                modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.72f)).padding(16.dp),
-                color = Color.White,
+                modifier = Modifier.align(Alignment.Center).background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f)).padding(16.dp),
+                color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.headlineSmall,
             )
         }
@@ -458,9 +458,9 @@ fun PlayerScreen(
                     .align(Alignment.Center)
                     .offset(y = (-72).dp)
                     .zIndex(2f)
-                    .background(Color.Black.copy(alpha = 0.72f))
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
                     .padding(16.dp),
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.headlineSmall,
             )
         }
@@ -469,9 +469,9 @@ fun PlayerScreen(
                 text = "${adjustment.label} ${adjustment.percentage}%",
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .background(Color.Black.copy(alpha = 0.72f))
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
                     .padding(16.dp),
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.headlineSmall,
             )
         }
@@ -706,7 +706,7 @@ private fun PlayerControls(
             }
             Text(
                 text = fileName,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium,
@@ -729,8 +729,8 @@ private fun PlayerControls(
                     interactionSource = timelineInteractionSource,
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(formatTime(playbackPositionMs), color = Color.White, style = MaterialTheme.typography.labelMedium)
-                    Text(formatTime(durationMs), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Text(formatTime(playbackPositionMs), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium)
+                    Text(formatTime(durationMs), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -811,7 +811,7 @@ private fun ExternalSubtitleSection(
     subtitleName?.let { name ->
         Text(
             text = name,
-            color = Color.LightGray,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyMedium,
@@ -845,7 +845,7 @@ private fun TrackSection(
         }
     }
     if (options.isEmpty()) {
-        Text(emptyLabel, color = Color.LightGray, style = MaterialTheme.typography.bodyMedium)
+        Text(emptyLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     } else {
         options.forEach { option ->
             TextButton(onClick = { onSelect(option) }) {

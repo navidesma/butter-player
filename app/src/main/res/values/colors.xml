@@ -1,3 +1,5 @@
 <resources>
-    <color name="icon_background">#1B2230</color>
+    <color name="app_primary">#097969</color>
+    <color name="app_background">#061A17</color>
+    <color name="icon_background">#097969</color>
 </resources>

@@ -44,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -175,7 +174,7 @@ fun LibraryScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Library", style = MaterialTheme.typography.headlineMedium, color = Color.White)
+            Text("Library", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (hasVideoAccess && visibleVideos.isNotEmpty()) {
                     Box {
@@ -269,7 +268,7 @@ private fun LibraryPermissionState(onRequestVideoAccess: () -> Unit) {
         Text(
             "Allow video access to browse this device.",
             style = MaterialTheme.typography.bodyLarge,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onBackground,
         )
         Spacer(modifier = Modifier.height(16.dp))
         Button(onClick = onRequestVideoAccess) {
@@ -285,7 +284,7 @@ private fun EmptyLibrary() {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("No videos found", style = MaterialTheme.typography.titleLarge, color = Color.White)
+        Text("No videos found", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
     }
 }
 
@@ -315,14 +314,14 @@ private fun LibraryList(
                 Text(
                     currentFolderPath.substringAfterLast('/'),
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
             }
         }
         if (isFiltering && videos.isEmpty()) {
             item {
                 Spacer(modifier = Modifier.height(24.dp))
-                Text("No matching videos", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Text("No matching videos", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
             }
         }
         if (!hasVideoAccess) {
@@ -336,7 +335,7 @@ private fun LibraryList(
             if (childFolders.isNotEmpty()) {
                 item {
                     Spacer(modifier = Modifier.height(20.dp))
-                    Text("Folders", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text("Folders", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                 }
                 items(childFolders, key = { it.path }) { folder ->
                     FolderRow(folder = folder, onClick = { onOpenFolder(folder.path) })
@@ -346,7 +345,7 @@ private fun LibraryList(
             if (videos.isNotEmpty()) {
                 item {
                     Spacer(modifier = Modifier.height(20.dp))
-                    Text("Videos", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text("Videos", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                 }
             }
             items(videos, key = { it.uriString }) { video ->
@@ -376,11 +375,11 @@ private fun FolderRow(folder: LibraryFolder, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(folder.displayName, style = MaterialTheme.typography.titleSmall, color = Color.White)
+            Text(folder.displayName, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
             Text(
                 "${folder.videoCount} ${if (folder.videoCount == 1) "video" else "videos"}",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.LightGray,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -421,20 +420,20 @@ private fun VideoRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleSmall,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onBackground,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = formatTime(durationMs),
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.LightGray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 progress?.let {
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "${progressPercent(it)}% watched",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.LightGray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -456,7 +455,7 @@ private fun VideoThumbnail(uriString: String, thumbnailLoader: VideoThumbnailLoa
     Box(
         modifier = Modifier
             .size(width = 112.dp, height = 63.dp)
-            .background(Color.DarkGray),
+            .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         thumbnail?.let { bitmap ->
             Image(

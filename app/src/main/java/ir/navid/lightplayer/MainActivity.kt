@@ -31,7 +31,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -76,7 +75,7 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = false
         }
         setContent {
-            MaterialTheme {
+            LightPlayerTheme {
                 LightPlayerApp(onSystemBarsVisible = ::setSystemBarsVisible)
             }
         }
@@ -437,7 +436,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         if (selectedUriString == null) {
             LibraryScreen(
                 videos = libraryVideos,
