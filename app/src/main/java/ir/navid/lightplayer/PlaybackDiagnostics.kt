@@ -2,6 +2,8 @@ package ir.navid.lightplayer
 
 import android.util.Log
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 
 private const val PLAYBACK_DIAGNOSTICS_TAG = "LightPlayerPlayback"
@@ -39,6 +41,19 @@ class PlaybackDiagnostics : AnalyticsListener {
         Log.i(
             PLAYBACK_DIAGNOSTICS_TAG,
             "Video decoder=$decoderName initialized in ${initializationDurationMs} ms",
+        )
+    }
+
+    override fun onVideoInputFormatChanged(
+        eventTime: AnalyticsListener.EventTime,
+        format: Format,
+        decoderReuseEvaluation: DecoderReuseEvaluation?,
+    ) {
+        Log.i(
+            PLAYBACK_DIAGNOSTICS_TAG,
+            "Video format mime=${format.sampleMimeType} codecs=${format.codecs} " +
+                "size=${format.width}x${format.height} fps=${format.frameRate} " +
+                "bitrate=${format.bitrate} color=${format.colorInfo}",
         )
     }
 

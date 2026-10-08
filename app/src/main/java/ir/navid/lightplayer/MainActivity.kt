@@ -180,6 +180,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         ExoPlayer.Builder(context)
             .setRenderersFactory(
                 DefaultRenderersFactory(context)
+                    .setMediaCodecSelector(HardwareVideoDecoderSelector())
                     .setEnableDecoderFallback(false)
                     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF),
             )
@@ -368,7 +369,8 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         val requestId = mediaRequestId
         val currentMediaUriString = player.currentMediaItem?.localConfiguration?.uri?.toString()
         if (
-            player.playbackState != Player.STATE_READY ||
+            playbackError != null ||
+                player.playbackState != Player.STATE_READY ||
                 currentMediaUriString != uriString ||
                 resumeCheckedRequestId == requestId
         ) {
@@ -388,10 +390,15 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     DisposableEffect(player, selectedUriString, selectedName, externalSubtitle?.uriString) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                playbackError = error.errorCodeName
+                playbackError = error.playbackErrorMessage()
             }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                if (tracks.hasUnsupportedVideo()) {
+                    playbackError = UNSUPPORTED_HARDWARE_VIDEO_MESSAGE
+                    player.stop()
+                    return
+                }
                 if (appliedTrackPreferencesRequestId != mediaRequestId) {
                     currentTrackPreferences?.let { preferences ->
                         player.restoreTrackPreferences(preferences)

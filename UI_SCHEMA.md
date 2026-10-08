@@ -36,7 +36,8 @@ This document covers the Android library, player interaction model, and local re
 - The screen stays awake only while the player is actively playing. Pausing restores controls and lets Android's normal screen timeout apply.
 - Leaving the foreground pauses playback, including minimizing the app and locking the device. Returning leaves the video paused for an explicit resume.
 - The active player exposes a MediaSession for audio focus and system media buttons while the app is open.
-- A concise playback error appears in the control area when the selected file cannot decode.
+- Playback requires a hardware video decoder. A video track that exceeds advertised hardware capabilities or has no supported hardware decoder stops playback, including its audio, and shows a concise hardware-support error. Software audio codecs remain permitted. Library thumbnail extraction is separate and uses Android's platform-managed frame extraction.
+- A concise playback error appears in the control area when the selected file cannot decode. Play, Start over, and timeline seeking are disabled while an error is shown; Library remains available to choose another file.
 
 ## Resume playback
 

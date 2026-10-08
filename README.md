@@ -11,8 +11,8 @@ Current development version: `0.0.0`.
 - Uses an adaptive launcher icon with Android themed-icon support.
 - Opens local video files with the Android system document picker.
 - Accepts standard video types plus Matroska document types, allowing MKV selection.
-- Plays through the platform `MediaCodec` decoder stack with Media3 decoder fallback and extensions disabled. Hardware-backed video decoding is verified on the Xiaomi Pad 7 for the tested H.264 and HEVC samples; the app does not currently reject a platform-selected software codec for an unsupported or unusual format.
-- Logs selected video decoder, decoder initialization, initial buffering, first-frame rendering, and dropped-frame intervals under the `LightPlayerPlayback` log tag for physical-device performance checks.
+- Plays through the platform `MediaCodec` decoder stack with hardware-only video decoding and Media3 decoder fallback and extensions disabled. Software video codecs are excluded; video formats without a supported hardware track are rejected with a clear error instead of continuing with audio alone. Audio codec selection remains platform-managed. Hardware playback and unsupported-video rejection have been verified on the physical Xiaomi Pad 7.
+- Logs selected video decoder, input format (resolution, frame rate, bitrate, codec string, and color information), decoder initialization, initial buffering, first-frame rendering, and dropped-frame intervals under the `LightPlayerPlayback` log tag for physical-device performance checks. Format logging runs on format changes, not per frame.
 - Shows the system's embedded subtitle rendering and a concise playback error if decoding fails.
 - Supports external SRT, WebVTT, ASS, and SSA subtitles through the Tracks sheet. A subtitle folder can be retained for automatic same-name matching under Android scoped storage.
 - Uses a compact custom playback overlay with play/pause, release-to-seek timeline scrubbing that remains visible while held, real-time horizontal swipe-to-seek, left-side brightness and right-side media-volume swipes, five-second double-tap seeking, hold-for-2× playback, and embedded track selection. Playback brightness is saved app-wide, rather than per video.
@@ -25,7 +25,7 @@ Current development version: `0.0.0`.
 
 ## Build and run
 
-1. Open this folder in Android Studio, or install Android SDK platform 36.1 and use the Studio-bundled JDK 21.
+1. Open this folder in Android Studio, or install Android SDK platform 36.1 and use JDK 21 (Studio-bundled or standalone).
 2. Let Android Studio create `local.properties` with the local SDK location if it is absent.
 3. Build with:
 
@@ -35,11 +35,36 @@ Current development version: `0.0.0`.
 
 4. Install `app\build\outputs\apk\debug\app-debug.apk` on an Android 16 device or the `Pixel_Tablet` AVD.
 
+Run `:app:testDebugUnitTest` for local JVM checks of hardware-only video selection and unsupported-track rejection; these tests do not start a device or emulator.
+
+If Windows Gradle fails with `Unable to establish loopback connection` and a stack trace mentioning `UnixDomainSockets.connect`, set the process-local `JAVA_TOOL_OPTIONS` to `-Djdk.net.unixdomain.tmpdir=<absolute path to a nonexistent directory>`. Java's communication pipe then falls back to TCP. Keep this workaround and machine-local proxy settings outside version control.
+
 For the optimized, signed personal release APK, run `.\gradlew.bat :app:assembleRelease`. R8 minification and resource shrinking are enabled. The output is `app\build\outputs\apk\release\app-release.apk`, ready for manual installation on an Android 16 device. Its self-signed keystore and signing configuration are intentionally tracked at `signing/light-player-release.jks` and `release-signing.properties` so future builds can update an installed copy. Keep both files unchanged and private to this personal project.
 
 `test-media/` is intentionally ignored by Git. It holds local samples only.
 
 ## Validation notes
+
+The hardware-only policy passes eight local JVM tests, debug and signed release builds, and the release's vital lint checks. The signed release also passed physical Pad 7 playback and rejection checks on October 8–9, 2026: synthetic AVC 8-bit and HEVC Main 10 files used `c2.qti.avc.decoder` and `c2.qti.hevc.decoder`, respectively. AVC High 10 with AAC audio showed the hardware-support error, stopped playback, released audio, and disabled Play, Start over, and seeking while keeping Library usable. Selecting a supported video afterward recovered normally. Updating in place retained the existing library folder and playback data. The installed APK's SHA-256 matched `app/build/outputs/apk/release/app-release.apk`; the tablet received the signed, optimized release build.
+
+### Physical playback and thermal comparison
+
+Two ten-minute runs compared the previously installed signed release with the hardware-only release on the same 1080p-class HEVC Main 10 movie (actual encoded frame size 1920×804, approximately 24 fps, six-channel AAC). Playback ran at 1× over approximately the same section, with start positions about five seconds apart. USB power remained connected, brightness stayed at 50%, controls hid normally, and the display selected 48 Hz.
+
+| Measurement | Previously installed release | Hardware-only release |
+| --- | --- | --- |
+| Video decoder | `c2.qti.hevc.decoder` | `c2.qti.hevc.decoder` |
+| Average app CPU, one-core equivalent | 35.8% | 36.8% |
+| Average app CPU, total eight-core capacity | 4.47% | 4.60% |
+| Dropped video frames in codec interval reports | 0 | 0 |
+| Battery temperature, start → finish | 33°C → 35°C | 35°C → 35°C |
+| Highest Android thermal status | 0 | 0 |
+
+Thirty-second Perfetto scheduling traces recorded about 11.7 app CPU seconds in both builds. MediaCodec/audio/video handling consumed more app CPU than the playback thread; the playback thread consumed 2.13 and 2.48 CPU seconds, respectively. The UI thread was mostly idle. These traces do not establish Media3's scheduling as the cause of the reported heating. Software AAC decoding and activity in `media.swcodec` are compatible with hardware-only **video** decoding.
+
+The user reported normal or mild warmth during this test, so the intermittent heating was not reproduced. This is not a demonstrated heat reduction: the previous release already used hardware for this file, the second run began warmer, and USB charging affects power and temperature. Dedicated video-decoder utilization and exact power were not measured. GPU busy counters were readable, but GPU clocks and battery current were permission-restricted. Use **Current temperatures from HAL** in `dumpsys thermalservice`; this tablet's cached temperatures are stale. Traces, samples, and logs remain local in ignored `test-media/thermal-check/`; temporary files on the tablet were removed. No emulator was used.
+
+### Earlier playback and interaction checks
 
 The Android 16 `Pixel_Tablet` AVD was used to build, install, launch, select, and play the 1080p H.264 MKV sample with embedded subtitles. It selected `c2.goldfish.h264.decoder`.
 
@@ -75,6 +100,6 @@ The current Pad 7 performance instrumentation reported `c2.qti.hevc.decoder`, 11
 
 ## Next considerations
 
-The current slice is intentionally feature-light and is a validated `0.0.0` release candidate on the Xiaomi Pad 7.
+The current slice is intentionally feature-light. The hardware-only policy passed physical Xiaomi Pad 7 checks. The intermittent heating still needs investigation during a session that actually reproduces it; scheduling and brightness behavior are unchanged.
 
 Possible follow-up feature: subtitle timing offset. It is not committed scope; choose it only after normal use exposes a real need.

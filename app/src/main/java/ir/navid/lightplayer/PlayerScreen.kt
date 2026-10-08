@@ -693,6 +693,7 @@ private fun PlayerControls(
         Button(
             modifier = Modifier.align(Alignment.CenterHorizontally),
             onClick = onTogglePlayback,
+            enabled = playbackError == null,
         ) {
             Text(if (isPlaying) "Pause" else "Play")
         }
@@ -716,6 +717,7 @@ private fun PlayerControls(
                     modifier = Modifier.align(Alignment.Start),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     onClick = onStartOver,
+                    enabled = playbackError == null,
                 ) {
                     Text("Start over", style = MaterialTheme.typography.labelMedium)
                 }
@@ -723,6 +725,7 @@ private fun PlayerControls(
             if (durationMs > 0L) {
                 Slider(
                     value = playbackPositionMs.toFloat().coerceIn(0f, durationMs.toFloat()),
+                    enabled = playbackError == null,
                     onValueChange = { onScrub(it.toLong()) },
                     onValueChangeFinished = onScrubFinished,
                     valueRange = 0f..durationMs.toFloat(),

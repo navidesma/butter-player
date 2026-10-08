@@ -1,0 +1,110 @@
+package ir.navid.lightplayer
+
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HardwareVideoDecodingTest {
+    @Test
+    fun softwareVideoIsExcludedEvenWhenListedBeforeHardware() {
+        val software = decoder("software", MimeTypes.VIDEO_H265, hardware = false)
+        val hardware = decoder("hardware", MimeTypes.VIDEO_H265, hardware = true)
+        val selector = HardwareVideoDecoderSelector { _, _, _ -> listOf(software, hardware) }
+
+        assertEquals(listOf(hardware), selector.getDecoderInfos(MimeTypes.VIDEO_H265, false, false))
+    }
+
+    @Test
+    fun softwareOnlyVideoHasNoDecoder() {
+        val selector = HardwareVideoDecoderSelector { _, _, _ ->
+            listOf(decoder("software", MimeTypes.VIDEO_H265, hardware = false))
+        }
+
+        assertTrue(selector.getDecoderInfos(MimeTypes.VIDEO_H265, false, false).isEmpty())
+    }
+
+    @Test
+    fun hardwareOrderAndDecoderRequirementsArePreserved() {
+        val first = decoder("first", MimeTypes.VIDEO_H264, hardware = true)
+        val second = decoder("second", MimeTypes.VIDEO_H264, hardware = true)
+        val delegate = MediaCodecSelector { mimeType, secure, tunneling ->
+            assertEquals(MimeTypes.VIDEO_H264, mimeType)
+            assertTrue(secure)
+            assertTrue(tunneling)
+            listOf(first, second)
+        }
+
+        assertEquals(
+            listOf(first, second),
+            HardwareVideoDecoderSelector(delegate).getDecoderInfos(MimeTypes.VIDEO_H264, true, true),
+        )
+    }
+
+    @Test
+    fun softwareAudioRemainsAvailable() {
+        val audio = decoder("audio", MimeTypes.AUDIO_AAC, hardware = false)
+        val selector = HardwareVideoDecoderSelector { _, _, _ -> listOf(audio) }
+
+        assertEquals(listOf(audio), selector.getDecoderInfos(MimeTypes.AUDIO_AAC, false, false))
+    }
+
+    @Test
+    fun supportedAudioDoesNotHideUnsupportedVideo() {
+        val tracks = Tracks(
+            listOf(
+                group(MimeTypes.AUDIO_AAC, C.FORMAT_HANDLED, selected = true),
+                group(MimeTypes.VIDEO_H265, C.FORMAT_UNSUPPORTED_SUBTYPE),
+            ),
+        )
+
+        assertTrue(tracks.hasUnsupportedVideo())
+    }
+
+    @Test
+    fun videoExceedingHardwareCapabilitiesIsRejected() {
+        val tracks = Tracks(listOf(group(MimeTypes.VIDEO_H265, C.FORMAT_EXCEEDS_CAPABILITIES)))
+
+        assertTrue(tracks.hasUnsupportedVideo())
+    }
+
+    @Test
+    fun aSupportedVideoTrackAllowsPlayback() {
+        val tracks = Tracks(
+            listOf(
+                group(MimeTypes.VIDEO_H265, C.FORMAT_UNSUPPORTED_SUBTYPE),
+                group(MimeTypes.VIDEO_H264, C.FORMAT_HANDLED, selected = true),
+            ),
+        )
+
+        assertFalse(tracks.hasUnsupportedVideo())
+    }
+
+    @Test
+    fun emptyTracksAndAudioOnlyDoNotProduceHardwareVideoErrors() {
+        val audioOnly = Tracks(listOf(group(MimeTypes.AUDIO_AAC, C.FORMAT_HANDLED, selected = true)))
+
+        assertFalse(Tracks.EMPTY.hasUnsupportedVideo())
+        assertFalse(audioOnly.hasUnsupportedVideo())
+    }
+
+    private fun decoder(name: String, mimeType: String, hardware: Boolean): MediaCodecInfo =
+        MediaCodecInfo.newInstance(
+            name, mimeType, mimeType, null, hardware, !hardware, hardware, false, false,
+        )
+
+    private fun group(mimeType: String, support: Int, selected: Boolean = false): Tracks.Group =
+        Tracks.Group(
+            TrackGroup(mimeType, Format.Builder().setSampleMimeType(mimeType).build()),
+            false,
+            intArrayOf(support),
+            booleanArrayOf(selected),
+        )
+}
