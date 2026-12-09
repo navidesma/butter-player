@@ -28,7 +28,7 @@ android {
 
     defaultConfig {
         applicationId = "ir.navid.lightplayer"
-        minSdk = 36
+        minSdk = 29
         targetSdk = 36
         versionCode = 1
         versionName = "0.0.0"

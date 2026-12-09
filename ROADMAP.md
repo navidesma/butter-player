@@ -1,6 +1,6 @@
-# what is the purpose of this project
+# Light Player roadmap
 
-develop a light weight video player for Android tablets, the idea is very simple it should support our required file and codec formats and should use hardware decoder and work well on xiaomi tablets, my tablet is Xiaomi pad 7 and it has Qualcomm SM7675-AB Snapdragon 7+ processor with Adreno 732 gpu, we should target for it
+Light Player is a native-first, local Android video player for phones and tablets. Keep it simple, lightweight, and reliable by using Android's native playback stack and prioritizing hardware video decoding. The Xiaomi Pad 7 remains the reference device for hardware playback.
 
 ## supported video formats
 
@@ -12,7 +12,14 @@ x264, x264, 10 bit variant of x264 and x265, multi audio channel variants
 
 ## target OS and minimum android version
 
-Android 16 only: `minSdk 36`, `targetSdk 36`, and `compileSdk 36`. Backward compatibility is explicitly out of scope; do not add compatibility code or test older Android versions unless this decision changes.
+Android 10 (API 29) is the build's `minSdk`. The app targets API 36 and compiles with Android SDK Platform 36.1. API 29 introduced platform flags for hardware-accelerated and software-only codecs. Milestone 1 is implemented and emulator-verified. Physical-device verification is pending.
+
+## video decoding policy
+
+- Start every playback session with Android's hardware video decoders. If hardware cannot play the video and a software decoder can handle it, offer an explicit **Play once with software decoding** action.
+- Approval applies to the current playback session. Pausing, resuming, or seeking stays within that session. Reopening a video or selecting another one starts with hardware decoding again. An approved retry after a mid-video hardware failure resumes from the failure position.
+- Keep a **Software decoding** indicator visible whenever a software decoder is actively decoding the video, including while playback controls are hidden.
+- Start with Android's built-in software video codecs. Evaluate bundled decoders only if representative files reveal a coverage gap.
 
 ## UI
 
@@ -28,13 +35,20 @@ it should be simple elegant, we can use as many android defaults as we want we d
 
 ## implementation direction
 
-- Build a native Kotlin/Jetpack Compose app using Media3/ExoPlayer and Android `MediaCodec` hardware decoding where supported.
-- Optimize and validate on the Xiaomi Pad 7 and the existing Android 16 tablet virtual device. Emulator validation is useful for UI and basic playback, but final decoder, seeking, subtitle, and gesture validation must use the physical tablet.
+- Build a native Kotlin/Jetpack Compose app using Media3/ExoPlayer and Android `MediaCodec`.
 - UI work must follow `AI_DESIGN_GUIDELINES.md`. Keep the interface practical, compact, accessible, and Persian/RTL-ready; use Vazirmatn for subtitles when its font asset is added.
+
+## Milestones
+
+1. **Bring the existing player to Android 10.** Lower `minSdk` to 29, check platform API usage, and adapt MediaStore permissions for Android 10–12 and Android 13 onward. Check library access on grant and denial, opening a file through the system picker, and saved playback progress on Android 10 and 16 emulators. Verify hardware playback and unsupported-video handling on a physical Android 10 device and the Xiaomi Pad 7 before claiming support.
+
+   **Status:** implemented and emulator-verified. Lint reported zero `NewApi` findings. The app requests `READ_EXTERNAL_STORAGE` on API 29–32, capped at API 32 in the manifest, and `READ_MEDIA_VIDEO` on API 33 and later. The `LightPlayer_API29` and `LightPlayer_API36` AVDs passed library grant and denial, document-picker AVC playback, `MediaStore` folder scanning, saved-progress resume with **Start over**, and HEVC Main 10 rejection. Verification on a physical Android 10 device and the Xiaomi Pad 7 is pending.
+2. **Add one-session software video playback.** Implement the approval action and the persistent indicator defined above. Test a file that actually uses a software decoder, including approval, dismissal, a retry at the saved failure position, and reopening the file. Verify that supported videos continue to select hardware and that files with no usable decoder show a clear error.
+3. **Run release regression checks.** Build debug and signed release APKs, run the unit tests and release vital lint, and verify the release APK signature. On the Pad 7, exercise representative MP4 and MKV files, AVC and HEVC playback, track switching, subtitles, playback controls, and saved progress. Confirm that installing the signed APK over the previous build preserves the library state and playback data.
 
 ## post-0.0.0 candidates
 
-The initial local-player slice is feature complete enough for a `0.0.0` release candidate. Do not expand its scope by default. After real-tablet use, consider only the following targeted additions if they solve an observed problem:
+After the compatibility and decoding milestones, consider the following addition if real use shows a need:
 
 - subtitle timing offset for out-of-sync external files;
 

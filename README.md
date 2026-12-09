@@ -1,8 +1,8 @@
 # Light Player
 
-An Android 16-only, local-first tablet video player. The initial target is the Xiaomi Pad 7; playback uses Media3/ExoPlayer with Android's platform `MediaCodec` path and no bundled software-decoder extensions.
+A native-first, lightweight local video player for Android phones and tablets. The Xiaomi Pad 7 is the reference device. The [roadmap](ROADMAP.md) defines the Android 10 compatibility target and the plan for hardware-first playback with explicitly approved, one-session software video decoding.
 
-Current development version: `0.0.0`.
+The current development build (`0.0.0`) requires Android 10 (API 29) or later and uses hardware-only video decoding. The compatibility build passed Android 10 and 16 emulator checks. Physical-device verification is pending.
 
 ## Current slice
 
@@ -11,7 +11,7 @@ Current development version: `0.0.0`.
 - Uses an adaptive launcher icon with Android themed-icon support.
 - Opens local video files with the Android system document picker.
 - Accepts standard video types plus Matroska document types, allowing MKV selection.
-- Plays through the platform `MediaCodec` decoder stack with hardware-only video decoding and Media3 decoder fallback and extensions disabled. Software video codecs are excluded; video formats without a supported hardware track are rejected with a clear error instead of continuing with audio alone. Audio codec selection remains platform-managed. Hardware playback and unsupported-video rejection have been verified on the physical Xiaomi Pad 7.
+- Plays through the platform `MediaCodec` decoder stack with hardware-only video decoding and Media3 decoder fallback and extensions disabled. Software video codecs are excluded; video formats without a supported hardware track are rejected with a clear error instead of continuing with audio alone. Audio codec selection remains platform-managed. The earlier Android 16-only build passed hardware playback and unsupported-video rejection checks on the physical Xiaomi Pad 7.
 - Logs selected video decoder, input format (resolution, frame rate, bitrate, codec string, and color information), decoder initialization, initial buffering, first-frame rendering, and dropped-frame intervals under the `LightPlayerPlayback` log tag for physical-device performance checks. Format logging runs on format changes, not per frame.
 - Shows the system's embedded subtitle rendering and a concise playback error if decoding fails.
 - Supports external SRT, WebVTT, ASS, and SSA subtitles through the Tracks sheet. A subtitle folder can be retained for automatic same-name matching under Android scoped storage.
@@ -25,27 +25,53 @@ Current development version: `0.0.0`.
 
 ## Build and run
 
-1. Open this folder in Android Studio, or install Android SDK platform 36.1 and use JDK 21 (Studio-bundled or standalone).
-2. Let Android Studio create `local.properties` with the local SDK location if it is absent.
+1. Install Android SDK Platform 36.1 and use JDK 24. The included Gradle 8.14.8 wrapper supports running on JDK 24.
+2. Set `ANDROID_HOME` to the SDK location, set `sdk.dir` in the untracked `local.properties`, or let Android Studio configure the SDK location.
 3. Build with:
 
    ```powershell
    .\gradlew.bat :app:assembleDebug
    ```
 
-4. Install `app\build\outputs\apk\debug\app-debug.apk` on an Android 16 device or the `Pixel_Tablet` AVD.
+4. Install `app\build\outputs\apk\debug\app-debug.apk` on an Android 10 or later device, the `LightPlayer_API29` AVD, or the `LightPlayer_API36` AVD.
 
 Run `:app:testDebugUnitTest` for local JVM checks of hardware-only video selection and unsupported-track rejection; these tests do not start a device or emulator.
 
+`minSdk` is 29, `targetSdk` remains 36, and compilation still uses Android SDK Platform 36.1. The library reads `MediaStore` videos with version-specific access: `READ_EXTERNAL_STORAGE` (declared with `maxSdkVersion="32"`) is requested on Android 10–12, and `READ_MEDIA_VIDEO` is requested on Android 13 and later. Individual videos remain available through the system document picker regardless of library access.
+
 If Windows Gradle fails with `Unable to establish loopback connection` and a stack trace mentioning `UnixDomainSockets.connect`, set the process-local `JAVA_TOOL_OPTIONS` to `-Djdk.net.unixdomain.tmpdir=<absolute path to a nonexistent directory>`. Java's communication pipe then falls back to TCP. Keep this workaround and machine-local proxy settings outside version control.
 
-For the optimized, signed personal release APK, run `.\gradlew.bat :app:assembleRelease`. R8 minification and resource shrinking are enabled. The output is `app\build\outputs\apk\release\app-release.apk`, ready for manual installation on an Android 16 device. Its self-signed keystore and signing configuration are intentionally tracked at `signing/light-player-release.jks` and `release-signing.properties` so future builds can update an installed copy. Keep both files unchanged and private to this personal project.
+For the optimized, signed personal release APK, run `.\gradlew.bat :app:assembleRelease`. R8 minification and resource shrinking are enabled. The output for manual installation is `app\build\outputs\apk\release\app-release.apk`. Its self-signed keystore and signing configuration are intentionally tracked at `signing/light-player-release.jks` and `release-signing.properties` so future builds can update an installed copy. Keep both files unchanged and private to this personal project.
 
 `test-media/` is intentionally ignored by Git. It holds local samples only.
 
 ## Validation notes
 
-The hardware-only policy passes eight local JVM tests, debug and signed release builds, and the release's vital lint checks. The signed release also passed physical Pad 7 playback and rejection checks on October 8–9, 2026: synthetic AVC 8-bit and HEVC Main 10 files used `c2.qti.avc.decoder` and `c2.qti.hevc.decoder`, respectively. AVC High 10 with AAC audio showed the hardware-support error, stopped playback, released audio, and disabled Play, Start over, and seeking while keeping Library usable. Selecting a supported video afterward recovered normally. Updating in place retained the existing library folder and playback data. The installed APK's SHA-256 matched `app/build/outputs/apk/release/app-release.apk`; the tablet received the signed, optimized release build.
+### Android 10 compatibility (Milestone 1)
+
+With `minSdk` set to 29, `:app:lintDebug` reported zero `NewApi` findings and 46 pre-existing `UnsafeOptInUsageError` entries for Media3 `@UnstableApi` usage. `:app:lintVitalRelease` passes as part of `:app:assembleRelease`. When setting `sdk.dir` in a Windows `local.properties` file, use a path such as `C\:/...` to avoid the `PropertyEscape` check. `ANDROID_HOME` also works for SDK discovery.
+
+Both emulator passes used disposable samples generated locally with PyAV (`test-media/generate_compat_samples.py`, git-ignored): 1280×720 H.264/AAC 90 s and 14 s clips plus a 90 s HEVC Main 10 clip.
+
+On the `LightPlayer_API29` AVD (Android 10, Google APIs x86-64):
+
+- The debug and signed release APKs both install and launch; the merged manifest requests `READ_EXTERNAL_STORAGE` with the API 32 cap respected at install time.
+- The system permission dialog reads "Allow Light Player to access photos and media on your device?". After denial, **Open video** remains available. The picker returns a persistable URI, and playback starts through the emulator's AVC decoder (`OMX.android.goldfish.h264.decoder`), reaching the first frame and completing initial buffering in about 320–520 ms.
+- Granting the permission scans `MediaStore`: the nested folder hierarchy (`Movies > light-player-test > nested`) renders with sort and search controls, and screenshot pixel analysis confirms rendered 30%-duration thumbnails rather than flat placeholders.
+- Saved progress survives `am force-stop`: after mid-video playback, re-opening the same document resumed at the saved position with **Start over** visible for three seconds.
+- The HEVC Main 10 sample is rejected with "This video is not supported by the device's hardware decoder." (the Goldfish HEVC path cannot decode 10-bit); selecting the H.264 clip immediately afterward plays normally.
+- No app crashes appear in logcat across the session. Media pushed for the checks was removed and the app uninstalled afterward.
+
+On the `LightPlayer_API36` AVD (Android 16, Google APIs x86-64, newly created on this machine):
+
+- The merged manifest requests `READ_MEDIA_VIDEO` (plus the system-added `READ_MEDIA_VISUAL_USER_SELECTED` companion) and does **not** install `READ_EXTERNAL_STORAGE`, confirming the `maxSdkVersion="32"` cap.
+- The Android 14+ three-option dialog appears ("Allow limited access / Allow all / Don't allow"). Choosing **Don't allow** leaves the picker working: a Recent-files selection plays through `c2.goldfish.h264.decoder` with the first frame rendered. **Allow all** scans the same `MediaStore` folder hierarchy.
+- Saved progress survives `am force-stop`. Reopening the same document resumed at the saved position with **Start over**.
+- The HEVC Main 10 sample is rejected with the same clear error and no app crash.
+
+Milestone 1 still requires verification of hardware decoder selection and unsupported-video handling on a physical Android 10 device and the Xiaomi Pad 7.
+
+The hardware-only policy passes eight local JVM tests, debug and signed release builds, and the release's vital lint checks. The earlier Android 16-only signed release passed physical Pad 7 playback and rejection checks on October 8–9, 2026. Synthetic AVC 8-bit and HEVC Main 10 files used `c2.qti.avc.decoder` and `c2.qti.hevc.decoder`, respectively. AVC High 10 with AAC audio showed the hardware-support error, stopped playback, released audio, and disabled Play, Start over, and seeking while keeping Library usable. Selecting a supported video afterward recovered normally. Updating in place retained the existing library folder and playback data. The installed APK's SHA-256 matched the signed release artifact used for those checks.
 
 ### Physical playback and thermal comparison
 
@@ -101,5 +127,7 @@ The current Pad 7 performance instrumentation reported `c2.qti.hevc.decoder`, 11
 ## Next considerations
 
 The current slice is intentionally feature-light. The hardware-only policy passed physical Xiaomi Pad 7 checks. The intermittent heating still needs investigation during a session that actually reproduces it; scheduling and brightness behavior are unchanged.
+
+Android 14+ "Allow limited access" is not yet handled distinctly: with partial photo access the `MediaStore` query returns only the user-selected items, so the library may appear empty while `READ_MEDIA_VISUAL_USER_SELECTED` is granted. The app already shows the standard empty library in that case; treat dedicated partial-access handling as a follow-up only if real users hit it. This is the same item lint flags as `SelectedPhotoAccess`.
 
 Possible follow-up feature: subtitle timing offset. It is not committed scope; choose it only after normal use exposes a real need.

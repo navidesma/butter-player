@@ -6,6 +6,7 @@ import android.content.Intent
 import android.media.MediaCodecList
 import android.net.Uri
 import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -62,6 +63,18 @@ private const val SUBTITLE_FOLDER_PREFERENCES = "subtitle_settings"
 private const val SUBTITLE_FOLDER_URI_KEY = "subtitle_folder_uri"
 private const val LIBRARY_PREFERENCES = "library_settings"
 private const val LAST_LIBRARY_FOLDER_PATH_KEY = "last_library_folder_path"
+
+/**
+ * Android 13 and later use the scoped `READ_MEDIA_VIDEO` permission for MediaStore video access.
+ * Android 10–12 still use the broader `READ_EXTERNAL_STORAGE` permission, which the manifest
+ * caps at API 32 so newer devices never install it.
+ */
+private fun videoLibraryPermission(): String =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_VIDEO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
 
 class MainActivity : ComponentActivity() {
     private lateinit var systemBarsController: WindowInsetsControllerCompat
@@ -167,7 +180,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     var resumeStartOverRequestId by remember { mutableIntStateOf(0) }
     var appliedTrackPreferencesRequestId by remember { mutableIntStateOf(-1) }
     var hasVideoAccess by remember {
-        mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED)
+        mutableStateOf(context.checkSelfPermission(videoLibraryPermission()) == PackageManager.PERMISSION_GRANTED)
     }
     var libraryVideos by remember { mutableStateOf<List<LibraryVideo>>(emptyList()) }
     var mostRecentProgress by remember { mutableStateOf<PlaybackProgress?>(null) }
@@ -451,7 +464,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
                 isLoading = isLibraryLoading,
                 hasVideoAccess = hasVideoAccess,
                 currentFolderPath = currentLibraryFolderPath,
-                onRequestVideoAccess = { requestVideoAccess.launch(Manifest.permission.READ_MEDIA_VIDEO) },
+                onRequestVideoAccess = { requestVideoAccess.launch(videoLibraryPermission()) },
                 onRefresh = { libraryRefreshVersion += 1 },
                 onOpenVideo = { openVideo.launch(ACCEPTED_VIDEO_MIME_TYPES) },
                 onOpenFolder = ::selectLibraryFolder,
