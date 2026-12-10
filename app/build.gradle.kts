@@ -63,6 +63,13 @@ android {
             )
         }
     }
+
+    testOptions {
+        unitTests {
+            // Media3 timestamps playback failures with SystemClock; JVM tests only need default values.
+            isReturnDefaultValues = true
+        }
+    }
 }
 
 dependencies {

@@ -2,7 +2,7 @@
 
 A native-first, lightweight local video player for Android phones and tablets. The Xiaomi Pad 7 is the reference device. The [roadmap](ROADMAP.md) defines the Android 10 compatibility target and the plan for hardware-first playback with explicitly approved, one-session software video decoding.
 
-The current development build (`0.0.0`) requires Android 10 (API 29) or later and uses hardware-only video decoding. The compatibility build passed Android 10 and 16 emulator checks. Physical-device verification is pending.
+The current development build (`0.0.0`) requires Android 10 (API 29) or later. Video decoding starts hardware-only; if hardware cannot play the file and the device has a built-in software decoder, the player offers a one-session **Play once with software decoding** action. The compatibility build passed Android 10 and 16 emulator checks, and the software-decoding flow passed Android 16 emulator checks. Physical-device verification is pending.
 
 ## Current slice
 
@@ -11,14 +11,14 @@ The current development build (`0.0.0`) requires Android 10 (API 29) or later an
 - Uses an adaptive launcher icon with Android themed-icon support.
 - Opens local video files with the Android system document picker.
 - Accepts standard video types plus Matroska document types, allowing MKV selection.
-- Plays through the platform `MediaCodec` decoder stack with hardware-only video decoding and Media3 decoder fallback and extensions disabled. Software video codecs are excluded; video formats without a supported hardware track are rejected with a clear error instead of continuing with audio alone. Audio codec selection remains platform-managed. The earlier Android 16-only build passed hardware playback and unsupported-video rejection checks on the physical Xiaomi Pad 7.
+- Plays through Android's `MediaCodec` stack with Media3 decoder fallback and extensions disabled. Video playback starts hardware-only. If hardware fails, the player stops video and audio and offers **Play once with software decoding** when a built-in decoder matches the video MIME type and any known profile against its advertised profiles. Approval lasts through pause, resume, and seeking. Opening or reopening a file starts hardware-only, and an approved mid-video retry resumes at the failure position. The **Software decoding** indicator remains visible with the controls hidden, clears at end or failure, and returns if system Play replays the same approved session. System Play stays blocked while an offer or error is shown. Brightness and volume swipes are disabled while approval is pending. Library access remains available after a playback error.
 - Logs selected video decoder, input format (resolution, frame rate, bitrate, codec string, and color information), decoder initialization, initial buffering, first-frame rendering, and dropped-frame intervals under the `LightPlayerPlayback` log tag for physical-device performance checks. Format logging runs on format changes, not per frame.
 - Shows the system's embedded subtitle rendering and a concise playback error if decoding fails.
 - Supports external SRT, WebVTT, ASS, and SSA subtitles through the Tracks sheet. A subtitle folder can be retained for automatic same-name matching under Android scoped storage.
 - Uses a compact custom playback overlay with play/pause, release-to-seek timeline scrubbing that remains visible while held, real-time horizontal swipe-to-seek, left-side brightness and right-side media-volume swipes, five-second double-tap seeking, hold-for-2× playback, and embedded track selection. Playback brightness is saved app-wide, rather than per video.
 - Keeps the screen awake only during active playback. Video uses immersive system bars while controls are hidden; tapping to reveal controls also reveals safely inset status and navigation bars. Library keeps both bars visible without overlapping its header.
 - Pauses playback when the app loses foreground visibility, including Home/backgrounding and tablet lock; background video playback is intentionally out of scope.
-- Uses an active MediaSession for audio focus and system media-button control while the app is open.
+- Uses an active MediaSession for audio focus and system media-button control while the app is open. The session is bound to a forwarding player that ignores system Play, media-button resume, and session seeking while a software-decoding offer is pending or a playback error is shown; normal playback responds to them as usual.
 - Saves local playback progress every five seconds and when playback pauses or a new file is chosen. Reopening a sufficiently watched document resumes automatically and briefly offers **Start over** above the timeline.
 - Remembers each video's selected audio track and subtitle choice, including **No subtitles** and manually selected external subtitle files, then restores them when that video is reopened.
 - Uses Vazirmatn for Media3 subtitle rendering, including external subtitles.
@@ -35,7 +35,7 @@ The current development build (`0.0.0`) requires Android 10 (API 29) or later an
 
 4. Install `app\build\outputs\apk\debug\app-debug.apk` on an Android 10 or later device, the `LightPlayer_API29` AVD, or the `LightPlayer_API36` AVD.
 
-Run `:app:testDebugUnitTest` for local JVM checks of hardware-only video selection and unsupported-track rejection; these tests do not start a device or emulator.
+Run `:app:testDebugUnitTest` for local JVM checks of the decoding policy: hardware-only selection and unsupported-track rejection, plus software-playback consent, profile-aware offer matching, offer matching to the current file, session reset on file change, and the approved-software selector ordering. These tests do not start a device or emulator.
 
 `minSdk` is 29, `targetSdk` remains 36, and compilation still uses Android SDK Platform 36.1. The library reads `MediaStore` videos with version-specific access: `READ_EXTERNAL_STORAGE` (declared with `maxSdkVersion="32"`) is requested on Android 10–12, and `READ_MEDIA_VIDEO` is requested on Android 13 and later. Individual videos remain available through the system document picker regardless of library access.
 
@@ -49,7 +49,7 @@ For the optimized, signed personal release APK, run `.\gradlew.bat :app:assemble
 
 ### Android 10 compatibility (Milestone 1)
 
-With `minSdk` set to 29, `:app:lintDebug` reported zero `NewApi` findings and 46 pre-existing `UnsafeOptInUsageError` entries for Media3 `@UnstableApi` usage. `:app:lintVitalRelease` passes as part of `:app:assembleRelease`. When setting `sdk.dir` in a Windows `local.properties` file, use a path such as `C\:/...` to avoid the `PropertyEscape` check. `ANDROID_HOME` also works for SDK discovery.
+With `minSdk` set to 29, `:app:lintDebug` reported zero `NewApi` findings and 68 `UnsafeOptInUsageError` entries for Media3 `@UnstableApi` usage (46 pre-existing baseline, 6 from the playback-analytics listener, and 16 from the review fixes' forwarding session player, format/profile lookup, and related Media3 API use; the same tolerated category, no release lint impact). `:app:lintVitalRelease` passes as part of `:app:assembleRelease`. When setting `sdk.dir` in a Windows `local.properties` file, use a path such as `C\:/...` to avoid the `PropertyEscape` check. `ANDROID_HOME` also works for SDK discovery.
 
 Both emulator passes used disposable samples generated locally with PyAV (`test-media/generate_compat_samples.py`, git-ignored): 1280×720 H.264/AAC 90 s and 14 s clips plus a 90 s HEVC Main 10 clip.
 
@@ -72,6 +72,32 @@ On the `LightPlayer_API36` AVD (Android 16, Google APIs x86-64, newly created on
 Milestone 1 still requires verification of hardware decoder selection and unsupported-video handling on a physical Android 10 device and the Xiaomi Pad 7.
 
 The hardware-only policy passes eight local JVM tests, debug and signed release builds, and the release's vital lint checks. The earlier Android 16-only signed release passed physical Pad 7 playback and rejection checks on October 8–9, 2026. Synthetic AVC 8-bit and HEVC Main 10 files used `c2.qti.avc.decoder` and `c2.qti.hevc.decoder`, respectively. AVC High 10 with AAC audio showed the hardware-support error, stopped playback, released audio, and disabled Play, Start over, and seeking while keeping Library usable. Selecting a supported video afterward recovered normally. Updating in place retained the existing library folder and playback data. The installed APK's SHA-256 matched the signed release artifact used for those checks.
+
+### One-session software decoding (Milestone 2)
+
+The decoding policy passes 24 local JVM tests (8 pre-existing hardware-policy tests plus 16 software-playback tests covering consent, profile-aware offer matching, offer matching to the current file and request, approved-session file tracking for badge restoration, session reset on file selection, and the approved-software selector ordering) and both debug and signed release builds, including release vital lint. Unit tests run with `testOptions.unitTests.isReturnDefaultValues = true` so Media3 exceptions that read the system clock can be constructed in plain JVM tests. The codecs-string-to-profile mapping used by the offer decision is delegated to Media3's `CodecSpecificDataUtil` and is therefore covered by the device checks below, not by the JVM tests: `android.util.Pair` fields are stubbed in the local JVM environment, so unit tests cannot read the parsed profile.
+
+Runtime checks ran on the `LightPlayer_API36` AVD (Android 16, Google APIs x86-64) with two git-ignored PyAV samples: `compat-avc-720p.mp4` (1280×720 H.264/AAC, hardware-supported) and `compat-av1-software.mp4` (640×360 AV1/AAC, generated by `test-media/generate_av1_sample.py`). AV1 has no Goldfish hardware decoder on this AVD, so it exercises the real offer/approval path:
+
+- The supported AVC file selects `c2.goldfish.h264.decoder` and shows no **Software decoding** indicator.
+- Opening the AV1 file stops playback (audio included), saves progress, and presents **Play once with software decoding** with **Not now**; the Play action and timeline stay blocked while the offer is pending.
+- Approving switches the video decoder selector to software-only and reloads at the saved position through `c2.android.av1-dav1d.decoder` (43–48 ms initialization), with the **Software decoding** indicator visible while the controls are shown and after they time out and hide.
+- The approved session survives pause/resume and seeking: no decoder re-initialization or playback error occurs across those interactions. (The scripted pause/resume check was timing-sensitive because the overlay hides during playback; the single decoder-initialization log line and the post-resume indicator confirm the session continued.)
+- Reopening the same AV1 file starts hardware-only again and re-offers; dismissing with **Not now** leaves the hardware-support error visible with playback stopped and Play disabled.
+- Leaving the offer unanswered and selecting the AVC file instead plays it on hardware with no offer or badge, confirming a pending approval cannot start software decoding for a different file.
+- A supported file played immediately after a dismissed or failed software attempt still selects hardware and recovers normally.
+- No app crashes or ANRs appear in logcat across the runs. Media pushed for the checks was removed and the app uninstalled afterward.
+
+The emulator verified the no-decoder error for a profile mismatch. A file with no matching software MIME type still needs a device check. The retry from a true mid-video hardware failure also remains unverified because the AV1 fixture fails during preparation near position zero.
+
+A follow-up review pass on the emulator verified four fixes to the software-decoding flow with `test-media/validate_review_fixes.ps1`:
+
+- The HEVC Main 10 sample stops with the no-decoder error and Play disabled. The software decoder advertises Main and Main Still profiles, so the player skips the retry offer for Main 10.
+- System Play through the MediaSession cannot resume audio-only playback while the offer is pending or after dismissal: the session stays non-playing at position 0 after a dispatched Play, and the offer/error UI is unchanged. During normal playback the same dispatched pause/play reaches the app, pausing and resuming it as usual.
+- The **Software decoding** indicator clears when approved playback reaches the end. The follow-up replay check (`test-media/validate_badge_replay.ps1`) confirmed that system Play restarts the same session and restores the indicator with the controls shown or hidden. The log showed one decoder initialization across both plays. Opening the AVC file afterward selected the hardware decoder with no indicator.
+- Brightness and volume swipes while the offer is pending leave both settings unchanged: the saved brightness preference and the media-stream volume read identical before and after, whereas the same swipes during normal playback change them.
+
+Physical verification remains pending on the Xiaomi Pad 7 and an Android 10 device. If a device plays the AV1 fixture in hardware, choose a software-only fixture based on that device's codec capabilities.
 
 ### Physical playback and thermal comparison
 
@@ -126,7 +152,7 @@ The current Pad 7 performance instrumentation reported `c2.qti.hevc.decoder`, 11
 
 ## Next considerations
 
-The current slice is intentionally feature-light. The hardware-only policy passed physical Xiaomi Pad 7 checks. The intermittent heating still needs investigation during a session that actually reproduces it; scheduling and brightness behavior are unchanged.
+The current slice is intentionally feature-light. The hardware-first policy with one-session approved software decoding passed Android 16 emulator checks and 24 local JVM tests; physical Xiaomi Pad 7 and Android 10 verification of the software path is pending. Milestone 3 covers the release regression matrix. The intermittent heating still needs investigation during a session that actually reproduces it; scheduling and brightness behavior are unchanged.
 
 Android 14+ "Allow limited access" is not yet handled distinctly: with partial photo access the `MediaStore` query returns only the user-selected items, so the library may appear empty while `READ_MEDIA_VISUAL_USER_SELECTED` is granted. The app already shows the standard empty library in that case; treat dedicated partial-access handling as a follow-up only if real users hit it. This is the same item lint flags as `SelectedPhotoAccess`.
 

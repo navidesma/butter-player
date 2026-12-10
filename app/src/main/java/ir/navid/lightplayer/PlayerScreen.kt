@@ -163,10 +163,14 @@ fun EmptyPlayerState(hardwareSupport: String, onOpenVideo: () -> Unit) {
 }
 
 @Composable
-fun PlayerScreen(
+internal fun PlayerScreen(
     player: ExoPlayer,
     fileName: String,
     playbackError: String?,
+    softwareDecodingActive: Boolean,
+    softwarePlaybackOffer: SoftwarePlaybackOffer?,
+    onPlayOnceWithSoftwareDecoding: () -> Unit,
+    onDismissSoftwarePlayback: () -> Unit,
     tracksVersion: Int,
     onSystemBarsVisible: (Boolean) -> Unit,
     onOpenLibrary: () -> Unit,
@@ -202,6 +206,7 @@ fun PlayerScreen(
     var gestureAdjustment by remember { mutableStateOf<GestureAdjustment?>(null) }
     var isStartOverVisible by remember { mutableStateOf(false) }
     val shouldUpdatePlayerPosition by rememberUpdatedState(!isScrubbing && !isSwipeSeeking)
+    val isAwaitingSoftwareApproval by rememberUpdatedState(softwarePlaybackOffer != null)
     val context = LocalContext.current
     val activity = context.findActivity()
     val brightnessController = remember(context.applicationContext) {
@@ -215,13 +220,18 @@ fun PlayerScreen(
         PlayerVideoGestureListener(
             context = context,
             player = player,
-            onTap = { controlsVisible = !controlsVisible },
-            onDoubleTap = { x, width ->
-                player.seekBy(if (x < width / 2f) -SEEK_INTERVAL_MS else SEEK_INTERVAL_MS)
-                controlsVisible = true
+            onTap = {
+                if (!isAwaitingSoftwareApproval) controlsVisible = !controlsVisible
             },
-            onSpeedBoostChanged = { isSpeedBoostActive = it },
+            onDoubleTap = { x, width ->
+                if (!isAwaitingSoftwareApproval) {
+                    player.seekBy(if (x < width / 2f) -SEEK_INTERVAL_MS else SEEK_INTERVAL_MS)
+                    controlsVisible = true
+                }
+            },
+            onSpeedBoostChanged = { isSpeedBoostActive = it && !isAwaitingSoftwareApproval },
             onSwipeSeekStarted = {
+                if (isAwaitingSoftwareApproval) return@PlayerVideoGestureListener
                 swipeSeekStartPositionMs = player.currentPosition.coerceAtLeast(0L)
                 swipeSeekPositionMs = swipeSeekStartPositionMs
                 swipeSeekDistancePx = 0f
@@ -248,6 +258,7 @@ fun PlayerScreen(
                 controlsVisible = true
             },
             onVerticalGestureStarted = { side ->
+                if (isAwaitingSoftwareApproval) return@PlayerVideoGestureListener
                 when (side) {
                     VerticalGestureSide.BRIGHTNESS -> {
                         brightnessGestureStart = brightnessController.currentBrightness(activity)
@@ -271,6 +282,7 @@ fun PlayerScreen(
                 }
             },
             onVerticalGestureDragged = { side, distancePx, height ->
+                if (isAwaitingSoftwareApproval) return@PlayerVideoGestureListener
                 when (side) {
                     VerticalGestureSide.BRIGHTNESS -> {
                         brightnessGestureDistancePx += distancePx
@@ -302,6 +314,7 @@ fun PlayerScreen(
                 }
             },
             onVerticalGestureFinished = { side ->
+                if (isAwaitingSoftwareApproval) return@PlayerVideoGestureListener
                 if (side == VerticalGestureSide.BRIGHTNESS) {
                     brightnessController.save(brightnessGestureValue)
                 }
@@ -417,6 +430,8 @@ fun PlayerScreen(
                 },
                 durationMs = durationMs,
                 playbackError = playbackError,
+                softwareDecodingActive = softwareDecodingActive,
+                softwarePlaybackOffer = softwarePlaybackOffer,
                 onTogglePlayback = {
                     if (player.isPlaying) player.pause() else player.play()
                     controlsVisible = true
@@ -441,6 +456,15 @@ fun PlayerScreen(
                     isStartOverVisible = false
                     onStartOver()
                 },
+                onPlayOnceWithSoftwareDecoding = onPlayOnceWithSoftwareDecoding,
+                onDismissSoftwarePlayback = onDismissSoftwarePlayback,
+            )
+        } else if (softwareDecodingActive) {
+            SoftwareDecodingBadge(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(start = 20.dp, top = 16.dp),
             )
         }
         if (isSpeedBoostActive) {
@@ -651,6 +675,8 @@ private fun PlayerControls(
     playbackPositionMs: Long,
     durationMs: Long,
     playbackError: String?,
+    softwareDecodingActive: Boolean,
+    softwarePlaybackOffer: SoftwarePlaybackOffer?,
     onTogglePlayback: () -> Unit,
     onScrub: (Long) -> Unit,
     onScrubStarted: () -> Unit,
@@ -659,9 +685,12 @@ private fun PlayerControls(
     onShowTracks: () -> Unit,
     showStartOver: Boolean,
     onStartOver: () -> Unit,
+    onPlayOnceWithSoftwareDecoding: () -> Unit,
+    onDismissSoftwarePlayback: () -> Unit,
 ) {
     val timelineInteractionSource = remember { MutableInteractionSource() }
     val isTimelinePressed by timelineInteractionSource.collectIsPressedAsState()
+    val isPlaybackBlocked = playbackError != null || softwarePlaybackOffer != null
 
     LaunchedEffect(isTimelinePressed) {
         if (isTimelinePressed) onScrubStarted()
@@ -676,28 +705,39 @@ private fun PlayerControls(
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            FilledTonalButton(
-                onClick = onOpenLibrary,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            ) {
-                Text("Library", style = MaterialTheme.typography.labelLarge)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (softwareDecodingActive) {
+                SoftwareDecodingBadge()
             }
-            FilledTonalButton(
-                onClick = onShowTracks,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            ) {
-                Text("Tracks", style = MaterialTheme.typography.labelLarge)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                FilledTonalButton(
+                    onClick = onOpenLibrary,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text("Library", style = MaterialTheme.typography.labelLarge)
+                }
+                FilledTonalButton(
+                    onClick = onShowTracks,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text("Tracks", style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
         Button(
             modifier = Modifier.align(Alignment.CenterHorizontally),
             onClick = onTogglePlayback,
-            enabled = playbackError == null,
+            enabled = !isPlaybackBlocked,
         ) {
             Text(if (isPlaying) "Pause" else "Play")
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            softwarePlaybackOffer?.let { offer ->
+                SoftwareDecodingOffer(
+                    onPlayOnceWithSoftwareDecoding = onPlayOnceWithSoftwareDecoding,
+                    onDismissSoftwarePlayback = onDismissSoftwarePlayback,
+                )
+            }
             playbackError?.let { error ->
                 Text(
                     text = "Playback failed: $error",
@@ -717,7 +757,7 @@ private fun PlayerControls(
                     modifier = Modifier.align(Alignment.Start),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     onClick = onStartOver,
-                    enabled = playbackError == null,
+                    enabled = !isPlaybackBlocked,
                 ) {
                     Text("Start over", style = MaterialTheme.typography.labelMedium)
                 }
@@ -725,7 +765,7 @@ private fun PlayerControls(
             if (durationMs > 0L) {
                 Slider(
                     value = playbackPositionMs.toFloat().coerceIn(0f, durationMs.toFloat()),
-                    enabled = playbackError == null,
+                    enabled = !isPlaybackBlocked,
                     onValueChange = { onScrub(it.toLong()) },
                     onValueChangeFinished = onScrubFinished,
                     valueRange = 0f..durationMs.toFloat(),
@@ -736,6 +776,38 @@ private fun PlayerControls(
                     Text(formatTime(durationMs), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SoftwareDecodingBadge(modifier: Modifier = Modifier) {
+    Text(
+        text = "Software decoding",
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        color = MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.labelLarge,
+    )
+}
+
+@Composable
+private fun SoftwareDecodingOffer(
+    onPlayOnceWithSoftwareDecoding: () -> Unit,
+    onDismissSoftwarePlayback: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = UNSUPPORTED_HARDWARE_VIDEO_MESSAGE,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Button(onClick = onPlayOnceWithSoftwareDecoding) {
+            Text("Play once with software decoding")
+        }
+        TextButton(onClick = onDismissSoftwarePlayback) {
+            Text("Not now")
         }
     }
 }

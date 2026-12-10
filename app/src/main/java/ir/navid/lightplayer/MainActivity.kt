@@ -42,9 +42,11 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.session.MediaSession
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +65,6 @@ private const val SUBTITLE_FOLDER_PREFERENCES = "subtitle_settings"
 private const val SUBTITLE_FOLDER_URI_KEY = "subtitle_folder_uri"
 private const val LIBRARY_PREFERENCES = "library_settings"
 private const val LAST_LIBRARY_FOLDER_PATH_KEY = "last_library_folder_path"
-
 /**
  * Android 13 and later use the scoped `READ_MEDIA_VIDEO` permission for MediaStore video access.
  * Android 10–12 still use the broader `READ_EXTERNAL_STORAGE` permission, which the manifest
@@ -170,6 +171,17 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         mutableStateOf(subtitlePreferences.getString(SUBTITLE_FOLDER_URI_KEY, null))
     }
     var playbackError by remember { mutableStateOf<String?>(null) }
+    val decoderPolicy = remember { VideoDecoderPolicy() }
+    var decodingMode by remember { mutableStateOf<VideoDecodingMode>(VideoDecodingMode.HardwareOnly) }
+    var softwarePlaybackOffer by remember { mutableStateOf<SoftwarePlaybackOffer?>(null) }
+    var softwareVideoDecoderName by remember { mutableStateOf<String?>(null) }
+    /**
+     * The software decoder the current approved session used, remembered when playback reaches
+     * the end so the **Software decoding** badge can come back if the same session plays again.
+     * Media3 reuses a decoder across a restart seek, so `onVideoDecoderInitialized` never fires
+     * again and the badge would stay hidden without this.
+     */
+    var softwareBadgeRestoreName by remember { mutableStateOf<String?>(null) }
     var tracksVersion by remember { mutableIntStateOf(0) }
     var mediaRequestId by remember { mutableIntStateOf(0) }
     var videoSelectionRequestId by remember { mutableIntStateOf(0) }
@@ -193,7 +205,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         ExoPlayer.Builder(context)
             .setRenderersFactory(
                 DefaultRenderersFactory(context)
-                    .setMediaCodecSelector(HardwareVideoDecoderSelector())
+                    .setMediaCodecSelector(VideoDecoderSelector(decoderPolicy))
                     .setEnableDecoderFallback(false)
                     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF),
             )
@@ -205,12 +217,57 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
             }
     }
     val playbackDiagnostics = remember { PlaybackDiagnostics() }
+    val sessionPlaybackBlocker = remember { SessionPlaybackBlocker() }
     val mediaSession = remember(context, player) {
-        MediaSession.Builder(context, player).build()
+        // The session is bound to a forwarding player so system Play (media buttons, Bluetooth,
+        // or another controller) cannot resume audio-only playback while a software-decoding
+        // approval is pending or after the user dismissed it. The in-app controls already block
+        // those states; this keeps system controllers equally blocked.
+        val sessionPlayer = object : ForwardingPlayer(player) {
+            override fun play() {
+                if (sessionPlaybackBlocker.isBlocked) return
+                super.play()
+            }
+
+            override fun setPlayWhenReady(playWhenReady: Boolean) {
+                if (playWhenReady && sessionPlaybackBlocker.isBlocked) return
+                super.setPlayWhenReady(playWhenReady)
+            }
+
+            override fun seekTo(positionMs: Long) {
+                if (sessionPlaybackBlocker.isBlocked) return
+                super.seekTo(positionMs)
+            }
+
+            override fun prepare() {
+                if (sessionPlaybackBlocker.isBlocked) return
+                super.prepare()
+            }
+        }
+        MediaSession.Builder(context, sessionPlayer).build()
+    }
+    LaunchedEffect(softwarePlaybackOffer, playbackError) {
+        sessionPlaybackBlocker.isBlocked = softwarePlaybackOffer != null || playbackError != null
     }
     DisposableEffect(player, playbackDiagnostics) {
         player.addAnalyticsListener(playbackDiagnostics)
         onDispose { player.removeAnalyticsListener(playbackDiagnostics) }
+    }
+    DisposableEffect(player) {
+        val decoderListener = object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long,
+            ) {
+                softwareVideoDecoderName = decoderName.takeIf {
+                    platformVideoDecoderRegistry.isSoftwareDecoderName(it)
+                }
+            }
+        }
+        player.addAnalyticsListener(decoderListener)
+        onDispose { player.removeAnalyticsListener(decoderListener) }
     }
     DisposableEffect(lifecycleOwner, player) {
         val observer = LifecycleEventObserver { _, event ->
@@ -262,10 +319,86 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         scope.launch { trackPreferencesRepository.save(updated) }
     }
 
+    fun resetVideoDecoding() {
+        decodingMode = VideoDecodingMode.HardwareOnly
+        decoderPolicy.allowsSoftwareVideoDecoding = false
+        softwarePlaybackOffer = null
+        softwareVideoDecoderName = null
+        softwareBadgeRestoreName = null
+    }
+
+    /**
+     * Stops everything, including audio, after hardware or approved software video decoding
+     * failed, then either offers a one-session software retry or shows the final error.
+     */
+    fun handleVideoDecodingFailure(
+        videoFormat: VideoFormatRequirements?,
+        hardwareMessage: String,
+        softwareMessage: String,
+    ) {
+        val uriString = selectedUriString ?: return
+        val currentMediaUriString = player.currentMediaItem?.localConfiguration?.uri?.toString()
+        if (currentMediaUriString != uriString) return
+        if (softwarePlaybackOffer != null || playbackError != null) return
+        if (videoFormat == null) return
+
+        val failurePositionMs = player.currentPosition.coerceIn(0L, player.duration.coerceAtLeast(0L))
+        saveProgress(uriString, selectedName)
+        player.stop()
+        softwareVideoDecoderName = null
+        softwareBadgeRestoreName = null
+        when (decodingMode) {
+            VideoDecodingMode.HardwareOnly -> {
+                val offer = softwarePlaybackOfferFor(
+                    videoFormat = videoFormat,
+                    uriString = uriString,
+                    mediaRequestId = mediaRequestId,
+                    failurePositionMs = failurePositionMs,
+                    registry = platformVideoDecoderRegistry,
+                )
+                if (offer == null) {
+                    playbackError = NO_VIDEO_DECODER_MESSAGE
+                } else {
+                    softwarePlaybackOffer = offer
+                }
+            }
+
+            is VideoDecodingMode.SoftwareApproved -> playbackError = softwareMessage
+        }
+    }
+
+    fun playOnceWithSoftwareDecoding() {
+        val offer = softwarePlaybackOffer ?: return
+        val uriString = selectedUriString
+        if (uriString == null || !offer.belongsTo(uriString, mediaRequestId)) {
+            softwarePlaybackOffer = null
+            return
+        }
+        decodingMode = VideoDecodingMode.SoftwareApproved(
+            uriString = offer.uriString,
+            mediaRequestId = offer.mediaRequestId,
+            decoderName = offer.decoderName,
+        )
+        decoderPolicy.allowsSoftwareVideoDecoding = true
+        softwarePlaybackOffer = null
+        playbackError = null
+        requestedStartPositionMs = offer.failurePositionMs
+        shouldResumeSavedPosition = false
+        mediaRequestId += 1
+    }
+
+    fun dismissSoftwarePlayback() {
+        if (softwarePlaybackOffer == null) return
+        softwarePlaybackOffer = null
+        playbackError = UNSUPPORTED_HARDWARE_VIDEO_MESSAGE
+    }
+
     fun selectVideo(uriString: String, displayName: String?) {
         saveProgress(selectedUriString, selectedName)
         val requestId = videoSelectionRequestId + 1
         videoSelectionRequestId = requestId
+        resetVideoDecoding()
+        playbackError = null
         selectedUriString = uriString
         selectedName = displayName
         externalSubtitle = null
@@ -339,6 +472,9 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     LaunchedEffect(mediaRequestId) {
         selectedUriString?.let { uriString ->
             playbackError = null
+            softwarePlaybackOffer = null
+            softwareVideoDecoderName = null
+            softwareBadgeRestoreName = null
             resumeCheckedRequestId = -1
             appliedTrackPreferencesRequestId = -1
             player.pause()
@@ -383,6 +519,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         val currentMediaUriString = player.currentMediaItem?.localConfiguration?.uri?.toString()
         if (
             playbackError != null ||
+                softwarePlaybackOffer != null ||
                 player.playbackState != Player.STATE_READY ||
                 currentMediaUriString != uriString ||
                 resumeCheckedRequestId == requestId
@@ -403,13 +540,28 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     DisposableEffect(player, selectedUriString, selectedName, externalSubtitle?.uriString) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                playbackError = error.playbackErrorMessage()
+                softwareVideoDecoderName = null
+                softwareBadgeRestoreName = null
+                val videoFormat = error.videoRendererFormat()
+                if (videoFormat == null) {
+                    playbackError = error.playbackErrorMessage()
+                } else {
+                    handleVideoDecodingFailure(
+                        videoFormat = videoFormat,
+                        hardwareMessage = error.playbackErrorMessage(),
+                        softwareMessage = error.softwareVideoErrorMessage(),
+                    )
+                }
             }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                if (tracks.hasUnsupportedVideo()) {
-                    playbackError = UNSUPPORTED_HARDWARE_VIDEO_MESSAGE
-                    player.stop()
+                val unsupportedVideoFormat = tracks.unsupportedVideoFormat()
+                if (unsupportedVideoFormat != null) {
+                    handleVideoDecodingFailure(
+                        videoFormat = unsupportedVideoFormat,
+                        hardwareMessage = UNSUPPORTED_HARDWARE_VIDEO_MESSAGE,
+                        softwareMessage = UNSUPPORTED_SOFTWARE_VIDEO_MESSAGE,
+                    )
                     return
                 }
                 if (appliedTrackPreferencesRequestId != mediaRequestId) {
@@ -426,6 +578,24 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 playerStateVersion += 1
+                if (playbackState == Player.STATE_ENDED) {
+                    // The badge hides at the end. The approval still covers this file, so keep
+                    // the decoder name for the replay; system Play restarts the same session and
+                    // Media3 may reuse the decoder without a new initialization callback.
+                    if (decodingMode.approvedSessionFor(selectedUriString)) {
+                        softwareBadgeRestoreName = softwareVideoDecoderName
+                            ?: (decodingMode as? VideoDecodingMode.SoftwareApproved)?.decoderName
+                    }
+                    softwareVideoDecoderName = null
+                } else if (
+                    playbackState == Player.STATE_READY &&
+                    softwareVideoDecoderName == null &&
+                    decodingMode.approvedSessionFor(selectedUriString)
+                ) {
+                    // The approved session played again (or seeked back after ending) and the
+                    // decoder was reused, so restore the badge from the saved name.
+                    softwareVideoDecoderName = softwareBadgeRestoreName
+                }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -449,6 +619,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         if (selectedUriString != null) {
             saveProgress(selectedUriString, selectedName)
             player.pause()
+            resetVideoDecoding()
             selectedUriString = null
             selectedName = null
             externalSubtitle = null
@@ -478,11 +649,16 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
                 player = player,
                 fileName = selectedName.orEmpty(),
                 playbackError = playbackError,
+                softwareDecodingActive = softwareVideoDecoderName != null,
+                softwarePlaybackOffer = softwarePlaybackOffer,
+                onPlayOnceWithSoftwareDecoding = ::playOnceWithSoftwareDecoding,
+                onDismissSoftwarePlayback = ::dismissSoftwarePlayback,
                 tracksVersion = tracksVersion,
                 onSystemBarsVisible = onSystemBarsVisible,
                 onOpenLibrary = {
                     saveProgress(selectedUriString, selectedName)
                     player.pause()
+                    resetVideoDecoding()
                     selectedUriString = null
                     selectedName = null
                     externalSubtitle = null
@@ -592,6 +768,16 @@ private fun Context.persistReadPermission(uri: Uri) {
     runCatching {
         contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
+}
+
+/**
+ * Gate for the MediaSession's forwarding player. While blocked, system Play and Seek commands
+ * must not restart playback, which would otherwise resume audio-only after a video decoding
+ * failure while the in-app actions are disabled.
+ */
+private class SessionPlaybackBlocker {
+    @Volatile
+    var isBlocked: Boolean = false
 }
 
 private fun Context.displayName(uri: Uri): String? =
