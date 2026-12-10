@@ -48,6 +48,8 @@ it should be simple elegant, we can use as many android defaults as we want we d
    **Status:** implemented. On `LightPlayer_API36`, AV1 verified approval, dismissal, the persistent indicator, and replay with the same decoder. H.264 verified that the next file starts in hardware. HEVC Main 10 verified the no-decoder error when the software decoder's advertised profiles exclude the track. System Play stayed blocked while approval was pending and after dismissal. All 24 JVM tests passed, both APKs built, and the release signature verified. A true mid-video retry, a file with no matching software MIME type, and checks on the Xiaomi Pad 7 and a physical Android 10 device remain pending.
 3. **Run release regression checks.** Build debug and signed release APKs, run the unit tests and release vital lint, and verify the release APK signature. On the Pad 7, exercise representative MP4 and MKV files, AVC and HEVC playback, track switching, subtitles, playback controls, and saved progress. Confirm that installing the signed APK over the previous build preserves the library state and playback data.
 
+   **Status:** the PC-side matrix passed at `a9bb7d1` on a fresh offline Gradle run: 24 JVM tests passed, debug and signed release APKs assembled, release vital lint passed, debug lint reported zero errors and zero `NewApi` findings, and `apksigner` verified the release signature. The physical Pad 7 regression pass, the physical Android 10 checks, and the device-dependent questions in the ignored `test-media/REGRESSION_SET.md` remain pending.
+
 ## post-0.0.0 candidates
 
 After the compatibility and decoding milestones, consider the following addition if real use shows a need:
