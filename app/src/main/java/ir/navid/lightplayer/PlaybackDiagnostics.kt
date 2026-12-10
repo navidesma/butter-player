@@ -1,14 +1,20 @@
 package ir.navid.lightplayer
 
 import android.util.Log
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 
 private const val PLAYBACK_DIAGNOSTICS_TAG = "LightPlayerPlayback"
 
-/** Emits Media3 playback metrics for physical-device performance checks. */
+/**
+ * Emits Media3 playback metrics for physical-device performance checks. Media3 treats the
+ * analytics callbacks as an unstable API surface, so the opt-in is accepted for this class.
+ */
+@OptIn(markerClass = [UnstableApi::class])
 class PlaybackDiagnostics : AnalyticsListener {
     private var bufferingStartedAtRealtimeMs = C.TIME_UNSET
 

@@ -49,7 +49,9 @@ For the optimized, signed personal release APK, run `.\gradlew.bat :app:assemble
 
 ### Android 10 compatibility (Milestone 1)
 
-With `minSdk` set to 29, `:app:lintDebug` reported zero `NewApi` findings and 68 `UnsafeOptInUsageError` entries for Media3 `@UnstableApi` usage (46 pre-existing baseline, 6 from the playback-analytics listener, and 16 from the review fixes' forwarding session player, format/profile lookup, and related Media3 API use; the same tolerated category, no release lint impact). `:app:lintVitalRelease` passes as part of `:app:assembleRelease`. When setting `sdk.dir` in a Windows `local.properties` file, use a path such as `C\:/...` to avoid the `PropertyEscape` check. `ANDROID_HOME` also works for SDK discovery.
+With `minSdk` set to 29, `:app:lintDebug` passes with zero errors and zero `NewApi` findings. Scoped AndroidX opt-ins resolved all 68 Media3 `UnsafeOptInUsageError` findings. The original validation reported 18 warnings and 5 hints. The offline rerun reported 11 warnings and 5 hints, with the `GradleDependency` warnings absent. `:app:lintVitalRelease` passes as part of `:app:assembleRelease`.
+
+When setting `sdk.dir` in a Windows `local.properties` file, use a path such as `C\:/...` to avoid the `PropertyEscape` check. `ANDROID_HOME` also works for SDK discovery.
 
 Both emulator passes used disposable samples generated locally with PyAV (`test-media/generate_compat_samples.py`, git-ignored): 1280×720 H.264/AAC 90 s and 14 s clips plus a 90 s HEVC Main 10 clip.
 

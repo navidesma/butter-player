@@ -1,9 +1,11 @@
 package ir.navid.lightplayer
 
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.CodecSpecificDataUtil
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlaybackException
@@ -38,6 +40,7 @@ internal class VideoDecoderPolicy {
  * restricted, and Media3 selectors only expose platform `MediaCodec` implementations, so
  * allowing software never pulls in bundled extension decoders.
  */
+@OptIn(markerClass = [UnstableApi::class])
 internal open class VideoDecoderSelector(
     private val policy: VideoDecoderPolicy = VideoDecoderPolicy(),
     private val delegate: MediaCodecSelector = MediaCodecSelector.DEFAULT,
@@ -57,6 +60,7 @@ internal open class VideoDecoderSelector(
 }
 
 /** Hardware-only video selector used where software decoding must stay impossible. */
+@OptIn(markerClass = [UnstableApi::class])
 internal class HardwareVideoDecoderSelector(
     delegate: MediaCodecSelector = MediaCodecSelector.DEFAULT,
 ) : VideoDecoderSelector(VideoDecoderPolicy(), delegate)
@@ -74,6 +78,7 @@ internal fun Tracks.unsupportedVideoFormat(): VideoFormatRequirements? =
             ?.let { trackIndex -> group.getTrackFormat(trackIndex).toVideoFormatRequirements() }
     }
 
+@OptIn(markerClass = [UnstableApi::class])
 internal fun Format.toVideoFormatRequirements(): VideoFormatRequirements {
     val profileAndLevel = CodecSpecificDataUtil.getCodecProfileAndLevel(this)
     return VideoFormatRequirements(
@@ -85,6 +90,7 @@ internal fun Format.toVideoFormatRequirements(): VideoFormatRequirements {
 }
 
 /** The failed video track's format requirements, or null for errors that are not video decoding failures. */
+@OptIn(markerClass = [UnstableApi::class])
 internal fun PlaybackException.videoRendererFormat(): VideoFormatRequirements? {
     val rendererError = this as? ExoPlaybackException ?: return null
     if (rendererError.type != ExoPlaybackException.TYPE_RENDERER) return null

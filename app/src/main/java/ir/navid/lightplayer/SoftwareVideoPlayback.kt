@@ -1,8 +1,10 @@
 package ir.navid.lightplayer
 
 import android.media.MediaCodecList
+import androidx.annotation.OptIn
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
 
 /** Marks an unset video format field; matches Media3's `Format.NO_VALUE`. */
 internal const val VIDEO_FORMAT_UNSET: Int = Format.NO_VALUE
@@ -37,6 +39,7 @@ internal fun interface VideoDecoderRegistry {
 }
 
 /** Every `MediaCodec` decoder Android reports, including its built-in software video decoders. */
+@OptIn(markerClass = [UnstableApi::class])
 internal val platformVideoDecoderRegistry: VideoDecoderRegistry = VideoDecoderRegistry {
     MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos
         .asSequence()
@@ -45,6 +48,7 @@ internal val platformVideoDecoderRegistry: VideoDecoderRegistry = VideoDecoderRe
         .toList()
 }
 
+@OptIn(markerClass = [UnstableApi::class])
 private fun platformVideoDecoderInfo(codec: android.media.MediaCodecInfo): VideoDecoderInfo {
     val videoType = codec.supportedTypes.first(MimeTypes::isVideo)
     val capabilities = runCatching { codec.getCapabilitiesForType(videoType) }.getOrNull()
@@ -61,6 +65,7 @@ private fun platformVideoDecoderInfo(codec: android.media.MediaCodecInfo): Video
  * are deliberately left to the decoder itself: they are only reported per actual playback, so a
  * mismatch there surfaces as a clear playback error after approval instead of a missing offer.
  */
+@OptIn(markerClass = [UnstableApi::class])
 internal fun VideoDecoderInfo.supportsVideoTrack(format: VideoFormatRequirements): Boolean {
     val mimeType = format.sampleMimeType
     if (mimeType == null || !MimeTypes.isVideo(mimeType)) return false

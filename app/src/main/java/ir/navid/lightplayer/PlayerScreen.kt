@@ -59,6 +59,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
@@ -160,6 +161,34 @@ fun EmptyPlayerState(hardwareSupport: String, onOpenVideo: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * Builds the surface Media3 renders the video and its embedded subtitles into. Media3 marks the
+ * resize mode, the subtitle view styling, and [CaptionStyleCompat] as an unstable API surface, so
+ * the opt-in is accepted for this builder only. Spelled fully qualified because this file keeps
+ * Kotlin's `@OptIn` for Compose experimental APIs.
+ */
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+private fun buildPlayerView(
+    context: Context,
+    player: ExoPlayer,
+    gestureListener: View.OnTouchListener,
+): PlayerView = PlayerView(context).apply {
+    useController = false
+    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+    subtitleView?.setStyle(
+        CaptionStyleCompat(
+            android.graphics.Color.WHITE,
+            android.graphics.Color.TRANSPARENT,
+            android.graphics.Color.TRANSPARENT,
+            CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+            android.graphics.Color.BLACK,
+            context.resources.getFont(R.font.vazirmatn_regular),
+        ),
+    )
+    this.player = player
+    setOnTouchListener(gestureListener)
 }
 
 @Composable
@@ -397,22 +426,7 @@ internal fun PlayerScreen(
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { viewContext ->
-                PlayerView(viewContext).apply {
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    subtitleView?.setStyle(
-                        CaptionStyleCompat(
-                            android.graphics.Color.WHITE,
-                            android.graphics.Color.TRANSPARENT,
-                            android.graphics.Color.TRANSPARENT,
-                            CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
-                            android.graphics.Color.BLACK,
-                            viewContext.resources.getFont(R.font.vazirmatn_regular),
-                        ),
-                    )
-                    this.player = player
-                    setOnTouchListener(videoGestureListener)
-                }
+                buildPlayerView(viewContext, player, videoGestureListener)
             },
             update = {
                 it.player = player
@@ -1028,6 +1042,7 @@ private fun Format.trackLabel(trackType: Int, trackIndex: Int): String {
     return if (trackType == C.TRACK_TYPE_AUDIO) "Audio ${trackIndex + 1}" else "Subtitle ${trackIndex + 1}"
 }
 
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 private fun Format.trackPreferenceKey(): String =
     id?.let { trackId -> "id:$trackId" }
         ?: listOf(

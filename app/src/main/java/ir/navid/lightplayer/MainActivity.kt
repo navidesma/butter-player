@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -43,6 +44,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
@@ -202,19 +204,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         mutableStateOf(libraryPreferences.getString(LAST_LIBRARY_FOLDER_PATH_KEY, "").orEmpty())
     }
     val player = remember(context) {
-        ExoPlayer.Builder(context)
-            .setRenderersFactory(
-                DefaultRenderersFactory(context)
-                    .setMediaCodecSelector(VideoDecoderSelector(decoderPolicy))
-                    .setEnableDecoderFallback(false)
-                    .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF),
-            )
-            .build()
-            .apply {
-                setAudioAttributes(AudioAttributes.DEFAULT, true)
-                playWhenReady = true
-                setSeekParameters(SeekParameters.CLOSEST_SYNC)
-            }
+        buildExoPlayer(context, decoderPolicy)
     }
     val playbackDiagnostics = remember { PlaybackDiagnostics() }
     val sessionPlaybackBlocker = remember { SessionPlaybackBlocker() }
@@ -223,28 +213,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         // or another controller) cannot resume audio-only playback while a software-decoding
         // approval is pending or after the user dismissed it. The in-app controls already block
         // those states; this keeps system controllers equally blocked.
-        val sessionPlayer = object : ForwardingPlayer(player) {
-            override fun play() {
-                if (sessionPlaybackBlocker.isBlocked) return
-                super.play()
-            }
-
-            override fun setPlayWhenReady(playWhenReady: Boolean) {
-                if (playWhenReady && sessionPlaybackBlocker.isBlocked) return
-                super.setPlayWhenReady(playWhenReady)
-            }
-
-            override fun seekTo(positionMs: Long) {
-                if (sessionPlaybackBlocker.isBlocked) return
-                super.seekTo(positionMs)
-            }
-
-            override fun prepare() {
-                if (sessionPlaybackBlocker.isBlocked) return
-                super.prepare()
-            }
-        }
-        MediaSession.Builder(context, sessionPlayer).build()
+        MediaSession.Builder(context, buildSessionPlayer(player, sessionPlaybackBlocker)).build()
     }
     LaunchedEffect(softwarePlaybackOffer, playbackError) {
         sessionPlaybackBlocker.isBlocked = softwarePlaybackOffer != null || playbackError != null
@@ -254,17 +223,8 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         onDispose { player.removeAnalyticsListener(playbackDiagnostics) }
     }
     DisposableEffect(player) {
-        val decoderListener = object : AnalyticsListener {
-            override fun onVideoDecoderInitialized(
-                eventTime: AnalyticsListener.EventTime,
-                decoderName: String,
-                initializedTimestampMs: Long,
-                initializationDurationMs: Long,
-            ) {
-                softwareVideoDecoderName = decoderName.takeIf {
-                    platformVideoDecoderRegistry.isSoftwareDecoderName(it)
-                }
-            }
+        val decoderListener = SoftwareDecoderInitializedListener { name ->
+            softwareVideoDecoderName = name
         }
         player.addAnalyticsListener(decoderListener)
         onDispose { player.removeAnalyticsListener(decoderListener) }
@@ -707,6 +667,70 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         }
     }
 
+}
+
+/**
+ * The player wired to the hardware-first [VideoDecoderSelector]. Media3 marks the renderers
+ * factory and the seek parameters as an unstable API surface, so the opt-in is accepted for this
+ * builder only.
+ */
+@OptIn(markerClass = [UnstableApi::class])
+private fun buildExoPlayer(context: Context, decoderPolicy: VideoDecoderPolicy): ExoPlayer =
+    ExoPlayer.Builder(context)
+        .setRenderersFactory(
+            DefaultRenderersFactory(context)
+                .setMediaCodecSelector(VideoDecoderSelector(decoderPolicy))
+                .setEnableDecoderFallback(false)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF),
+        )
+        .build()
+        .apply {
+            setAudioAttributes(AudioAttributes.DEFAULT, true)
+            playWhenReady = true
+            setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        }
+
+@OptIn(markerClass = [UnstableApi::class])
+private fun buildSessionPlayer(player: Player, sessionPlaybackBlocker: SessionPlaybackBlocker): ForwardingPlayer =
+    object : ForwardingPlayer(player) {
+        override fun play() {
+            if (sessionPlaybackBlocker.isBlocked) return
+            super.play()
+        }
+
+        override fun setPlayWhenReady(playWhenReady: Boolean) {
+            if (playWhenReady && sessionPlaybackBlocker.isBlocked) return
+            super.setPlayWhenReady(playWhenReady)
+        }
+
+        override fun seekTo(positionMs: Long) {
+            if (sessionPlaybackBlocker.isBlocked) return
+            super.seekTo(positionMs)
+        }
+
+        override fun prepare() {
+            if (sessionPlaybackBlocker.isBlocked) return
+            super.prepare()
+        }
+    }
+
+/**
+ * Reports the video decoder Media3 picked so the **Software decoding** badge can tell a
+ * hardware-decoded session from an approved software one. Media3 marks the analytics callback
+ * type as an unstable API surface, so the opt-in is accepted for this listener only.
+ */
+@OptIn(markerClass = [UnstableApi::class])
+private class SoftwareDecoderInitializedListener(
+    private val onDecoderName: (String?) -> Unit,
+) : AnalyticsListener {
+    override fun onVideoDecoderInitialized(
+        eventTime: AnalyticsListener.EventTime,
+        decoderName: String,
+        initializedTimestampMs: Long,
+        initializationDurationMs: Long,
+    ) {
+        onDecoderName(decoderName.takeIf { platformVideoDecoderRegistry.isSoftwareDecoderName(it) })
+    }
 }
 
 private fun PlaybackProgress.isResumableFor(currentDurationMs: Long): Boolean =
