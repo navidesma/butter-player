@@ -2,7 +2,6 @@ package ir.navid.lightplayer
 
 import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.media.AudioManager
 import android.os.SystemClock
 import android.view.GestureDetector
@@ -44,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,10 +51,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.TrackGroup
@@ -71,6 +75,7 @@ import kotlin.math.roundToInt
 
 private const val SEEK_INTERVAL_MS = 5_000L
 private const val CONTROL_HIDE_DELAY_MS = 3_500L
+private const val ROTATION_SUGGESTION_TIMEOUT_MS = 5_000L
 private const val SWIPE_SEEK_MS_PER_PIXEL = 120L
 private const val SWIPE_SEEK_UPDATE_INTERVAL_MS = 75L
 private const val PLAYBACK_GESTURE_PREFERENCES = "playback_gesture_preferences"
@@ -126,12 +131,6 @@ private fun Window.setPlaybackBrightness(brightness: Float) {
     attributes = attributes.apply {
         screenBrightness = brightness.coerceIn(MIN_PLAYBACK_BRIGHTNESS, 1f)
     }
-}
-
-private fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
 
 private data class TrackOption(
@@ -203,6 +202,8 @@ internal fun PlayerScreen(
     tracksVersion: Int,
     onSystemBarsVisible: (Boolean) -> Unit,
     onOpenLibrary: () -> Unit,
+    playerOrientation: PlayerOrientation,
+    onRotateTo: (PlayerOrientation) -> Unit,
     resumeStartOverRequestId: Int,
     onStartOver: () -> Unit,
     externalSubtitleName: String?,
@@ -234,6 +235,16 @@ internal fun PlayerScreen(
     var volumeGestureValue by remember { mutableLongStateOf(0L) }
     var gestureAdjustment by remember { mutableStateOf<GestureAdjustment?>(null) }
     var isStartOverVisible by remember { mutableStateOf(false) }
+    var rotationSuggestion by remember { mutableStateOf<PlayerOrientation?>(null) }
+    /**
+     * The latest device orientation the watcher reported as stable, including a reading that
+     * matches the lock. Deduping the suggestion against this — instead of against the last
+     * orientation suggested — is what keeps both halves of the round trip correct: a replayed
+     * unchanged sensor sample (after the suggestion expires, a manual rotate, or backgrounding)
+     * never repeats it, while a stable return to the locked orientation dismisses the stale
+     * chip and lets the next stable move to the opposite orientation raise a fresh one.
+     */
+    var lastStableDeviceOrientation by remember { mutableStateOf<PlayerOrientation?>(null) }
     val shouldUpdatePlayerPosition by rememberUpdatedState(!isScrubbing && !isSwipeSeeking)
     val isAwaitingSoftwareApproval by rememberUpdatedState(softwarePlaybackOffer != null)
     val context = LocalContext.current
@@ -245,6 +256,25 @@ internal fun PlayerScreen(
         context.applicationContext.getSystemService(AudioManager::class.java)
     }
     val composeView = LocalView.current
+    val rotationScope = rememberCoroutineScope()
+    val lockedOrientation by rememberUpdatedState(playerOrientation)
+    val rotationWatcher = remember(context, rotationScope) {
+        DeviceRotationWatcher(
+            context = context,
+            scope = rotationScope,
+            onStableDeviceOrientation = { deviceOrientation ->
+                val previousStableDeviceOrientation = lastStableDeviceOrientation
+                lastStableDeviceOrientation = deviceOrientation
+                rotationSuggestion = nextRotationSuggestion(
+                    deviceOrientation = deviceOrientation,
+                    lockedOrientation = lockedOrientation,
+                    previousStableDeviceOrientation = previousStableDeviceOrientation,
+                    currentSuggestion = rotationSuggestion,
+                )
+            },
+        )
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val videoGestureListener = remember(player) {
         PlayerVideoGestureListener(
             context = context,
@@ -421,6 +451,37 @@ internal fun PlayerScreen(
             isStartOverVisible = false
         }
     }
+    LaunchedEffect(rotationSuggestion) {
+        if (rotationSuggestion != null) {
+            delay(ROTATION_SUGGESTION_TIMEOUT_MS)
+            rotationSuggestion = null
+        }
+    }
+    /**
+     * The watcher runs only while the player is the foreground screen so the emulator's idle
+     * sensor cannot raise a suggestion from the library, and backgrounding clears any stale one.
+     */
+    DisposableEffect(lifecycleOwner, rotationWatcher) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> rotationWatcher.enable()
+                Lifecycle.Event.ON_PAUSE -> {
+                    rotationWatcher.disable()
+                    rotationSuggestion = null
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            rotationWatcher.disable()
+        }
+    }
+    fun rotateTo(target: PlayerOrientation) {
+        rotationSuggestion = null
+        onRotateTo(target)
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
@@ -465,6 +526,8 @@ internal fun PlayerScreen(
                 },
                 onOpenLibrary = onOpenLibrary,
                 onShowTracks = { isTrackSheetVisible = true },
+                playerOrientation = playerOrientation,
+                onRotateTo = ::rotateTo,
                 showStartOver = isStartOverVisible,
                 onStartOver = {
                     isStartOverVisible = false
@@ -473,12 +536,16 @@ internal fun PlayerScreen(
                 onPlayOnceWithSoftwareDecoding = onPlayOnceWithSoftwareDecoding,
                 onDismissSoftwarePlayback = onDismissSoftwarePlayback,
             )
-        } else if (softwareDecodingActive) {
-            SoftwareDecodingBadge(
+        }
+        rotationSuggestion?.let { suggestion ->
+            RotationSuggestionChip(
+                target = suggestion,
+                onClick = { rotateTo(suggestion) },
                 modifier = Modifier
-                    .align(Alignment.TopStart)
+                    .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(start = 20.dp, top = 16.dp),
+                    .padding(top = 96.dp)
+                    .zIndex(3f),
             )
         }
         if (isSpeedBoostActive) {
@@ -697,6 +764,8 @@ private fun PlayerControls(
     onScrubFinished: () -> Unit,
     onOpenLibrary: () -> Unit,
     onShowTracks: () -> Unit,
+    playerOrientation: PlayerOrientation,
+    onRotateTo: (PlayerOrientation) -> Unit,
     showStartOver: Boolean,
     onStartOver: () -> Unit,
     onPlayOnceWithSoftwareDecoding: () -> Unit,
@@ -730,11 +799,25 @@ private fun PlayerControls(
                 ) {
                     Text("Library", style = MaterialTheme.typography.labelLarge)
                 }
-                FilledTonalButton(
-                    onClick = onShowTracks,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    Text("Tracks", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = { onRotateTo(playerOrientation.toggled()) },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            stringResource(
+                                if (playerOrientation == PlayerOrientation.PORTRAIT) R.string.rotate_to_landscape
+                                else R.string.rotate_to_portrait,
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = onShowTracks,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text("Tracks", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         }
@@ -797,13 +880,38 @@ private fun PlayerControls(
 @Composable
 private fun SoftwareDecodingBadge(modifier: Modifier = Modifier) {
     Text(
-        text = "Software decoding",
+        text = stringResource(R.string.software_decoding),
         modifier = modifier
             .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
             .padding(horizontal = 12.dp, vertical = 6.dp),
         color = MaterialTheme.colorScheme.onSurface,
         style = MaterialTheme.typography.labelLarge,
     )
+}
+
+/**
+ * The transient tappable offer the player raises when the device is held in the orientation the
+ * player is not locked to. It stays available while the playback controls are hidden.
+ */
+@Composable
+private fun RotationSuggestionChip(
+    target: PlayerOrientation,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Text(
+            stringResource(
+                if (target == PlayerOrientation.LANDSCAPE) R.string.rotate_to_landscape
+                else R.string.rotate_to_portrait,
+            ),
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
 }
 
 @Composable

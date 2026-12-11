@@ -164,6 +164,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         context.applicationContext.getSharedPreferences(LIBRARY_PREFERENCES, Context.MODE_PRIVATE)
     }
     val scope = rememberCoroutineScope()
+    val activity = context.findActivity()
     var selectedUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
     var externalSubtitle by remember { mutableStateOf<ExternalSubtitle?>(null) }
@@ -201,6 +202,20 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     var libraryRefreshVersion by remember { mutableIntStateOf(0) }
     var currentLibraryFolderPath by remember {
         mutableStateOf(libraryPreferences.getString(LAST_LIBRARY_FOLDER_PATH_KEY, "").orEmpty())
+    }
+    /**
+     * The orientation the player is manually locked to. The library is always portrait; the
+     * player keeps whichever orientation the user last chose, and turning the device never
+     * changes it because the requested orientation is sensor-free.
+     */
+    var playerOrientation by remember { mutableStateOf(PlayerOrientation.PORTRAIT) }
+    DisposableEffect(activity, selectedUriString, playerOrientation) {
+        activity?.requestedOrientation = if (selectedUriString == null) {
+            PlayerOrientation.PORTRAIT.requestedOrientation
+        } else {
+            playerOrientation.requestedOrientation
+        }
+        onDispose {}
     }
     val player = remember(context) {
         buildExoPlayer(context, decoderPolicy)
@@ -623,6 +638,8 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
                     externalSubtitle = null
                     libraryRefreshVersion += 1
                 },
+                playerOrientation = playerOrientation,
+                onRotateTo = { target -> playerOrientation = target },
                 resumeStartOverRequestId = resumeStartOverRequestId,
                 onStartOver = {
                     player.seekTo(0L)

@@ -23,7 +23,7 @@ This document covers the Android library, player interaction model, and local re
 
 ## Active player
 
-- Video fills the available window and preserves its aspect ratio; the application does not force orientation.
+- Video fills the available window and preserves its aspect ratio. Orientation in the player is a manual choice, not a sensor choice: see [Orientation](#orientation).
 - A control overlay appears on entry and after a single tap. It hides automatically while playing.
 - While the overlay is visible, Android's status and navigation bars are visible. When the overlay hides during active playback, both system bars hide for immersive video; Library always restores them.
 - The overlay has one central **Play** or **Pause** action, a concise filename, a timeline, elapsed/duration labels, and one **Tracks** entry point.
@@ -39,7 +39,7 @@ This document covers the Android library, player interaction model, and local re
 - Playback starts with a hardware video decoder. A video track that exceeds advertised hardware capabilities or has no supported hardware decoder stops playback, including its audio, and either offers a one-session software retry or shows the hardware-support error. Software audio codecs remain permitted. Library thumbnail extraction is separate and uses Android's platform-managed frame extraction.
 - When hardware decoding fails, **Play once with software decoding** and **Not now** appear if an Android software decoder matches the video MIME type and its advertised profiles include the track's profile when both are known. While the offer is pending, Play, the timeline, and brightness and volume swipes are disabled. Library and Tracks remain available. Approving reloads the video at the failure position and shows **Software decoding** once a software decoder is active. Dismissing leaves the hardware-support error with playback stopped. If the software decoders advertise profiles and none matches the track, the player shows the no-decoder error.
 - The approval covers only the current playback session: pause, resume, and seeking keep it, while reopening the same file or selecting another one restarts hardware-only. The offer and the approved retry always belong to the video that failed, so a pending approval cannot apply to a different file.
-- While a software video decoder is active, a **Software decoding** indicator stays visible at the top-start corner with the controls hidden and above the Library/Tracks row with the controls shown; it disappears when playback ends, a decoding failure occurs, or a new file starts, and returns when the same approved session plays again (after system Play restarts the ended session, even when the decoder is reused and no new initialization fires).
+- While a software video decoder is active, a **Software decoding** indicator appears above the Library/Tracks row while the playback controls are shown; it disappears with the controls and returns with them, and it clears when playback ends, a decoding failure occurs, or a new file starts. It returns when the same approved session plays again (after system Play restarts the ended session, even when the decoder is reused and no new initialization fires).
 - A concise playback error appears in the control area when the selected file cannot decode, including when an approved software retry fails or no decoder on the device can play the file. Play, Start over, and timeline seeking are disabled while an error is shown; Library remains available to choose another file.
 
 ## Resume playback
@@ -48,6 +48,13 @@ This document covers the Android library, player interaction model, and local re
 - The player records progress every five seconds and when playback stops or the user selects another file.
 - When reopening a document with a saved position at least ten seconds from both the start and the end, playback resumes automatically.
 - A small **Start over** action appears above the left side of the timeline for three seconds; selecting it restarts playback at zero. Near-complete videos begin from the start without that action.
+
+## Orientation
+
+- The library opens in portrait by default and returns to portrait whenever the user leaves the player.
+- In the player, orientation is manually locked and ignores the device sensor: a labelled **Rotate** control in the top control row toggles between portrait and landscape. Rotation is applied as an Android configuration change the app already handles, so live playback, the MediaSession, progress, and saved settings survive it without restarting the file.
+- When the device is physically held in the orientation the player is not locked to, the player briefly shows a tappable **Rotate to …** suggestion near the top of the video area, including while the playback controls are hidden. Selecting it rotates to the orientation the device is held in. The suggestion expires after a few seconds and never repeats for a replayed unchanged sensor reading, whether it expired, a manual rotate flipped the lock, or backgrounding intervened. When the device stably returns to the orientation the player is locked to, any still-visible suggestion is dismissed as stale, and the next stable move to the opposite orientation raises a fresh one. A manual rotate, returning to the library, or backgrounding also clears a visible suggestion immediately.
+- On Android 16 (API 36) large screens the app declares the supported `PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY` opt-out so its explicit orientation requests keep working; see [README](README.md) for the limits of that opt-out.
 
 ## Tracks
 
@@ -64,4 +71,4 @@ This document covers the Android library, player interaction model, and local re
 - Text actions remain labelled; icons do not replace labels in the initial slice.
 - Playback controls and the track sheet use Material controls with visible interaction feedback.
 - Subtitle rendering uses Vazirmatn, including Persian/RTL external subtitle text.
-- The layout adapts to Android 16 tablet window sizes; it does not rely on a locked orientation.
+- The layout adapts to Android 16 tablet window sizes; orientation is an explicit per-screen choice (see [Orientation](#orientation)) rather than something the UI must handle in every state, but no playback or library screen assumes a fixed orientation.

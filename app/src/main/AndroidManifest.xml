@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
@@ -15,11 +16,24 @@
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
-            android:exported="true">
+            android:exported="true"
+            android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!--
+              For apps targeting API 36 Android ignores orientation restrictions on displays whose
+              smallest width is 600dp or larger, including runtime setRequestedOrientation, so this
+              activity declares the supported opt-out to keep its explicit orientation requests in
+              effect on tablets. The opt-out is temporary: it stops applying when the app targets
+              API level 37. The `<property>` element itself only exists from API 31; older
+              parsers skip unknown manifest elements, so no guard is needed for minSdk 29.
+            -->
+            <property
+                android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
+                android:value="true"
+                tools:targetApi="31" />
         </activity>
     </application>
 </manifest>

@@ -19,7 +19,7 @@ Android 10 (API 29) is the build's `minSdk`. The app targets API 36 and compiles
 - Start every playback session with Android's hardware video decoders. If hardware cannot play the video and a software decoder can handle it, offer an explicit **Play once with software decoding** action.
 - If the first hardware video decoder fails to initialize, Media3 retries the device's other hardware decoders before playback fails. Only initialization walks the hardware list: a decoder that fails mid-stream is not retried on another hardware decoder, and the selector still excludes software decoders until approval, so the fallback can only land on hardware. An approved software retry initializes exactly one software decoder — the first Media3 picks — and never falls through to a second one silently. Audio renderer initialization is unchanged. Device validation of this fallback is pending.
 - Approval applies to the current playback session. Pausing, resuming, or seeking stays within that session. Reopening a video or selecting another one starts with hardware decoding again. An approved retry after a mid-video hardware failure resumes from the failure position.
-- Keep a **Software decoding** indicator visible whenever a software decoder is actively decoding the video, including while playback controls are hidden.
+- Keep a **Software decoding** indicator visible with the playback controls while a software decoder is actively decoding.
 - Start with Android's built-in software video codecs. Evaluate bundled decoders only if representative files reveal a coverage gap.
 
 ## UI
@@ -33,6 +33,7 @@ it should be simple elegant, we can use as many android defaults as we want we d
 - support subtitles, built in videos or seperate ones, be able to pickup subtitle automatically when it has the same name as the video and also a subtile picker, use Vazirmatn persian font by default which will be provided.
 - quick timeline navigation, doable tap to move 5 seconds back and forth, also high performant navigation when swiping, holding hand for 2x speed.
 - multi audio and multi subtitle stack support (not that we show both of them but to switch between them)
+- portrait library by default and a manually locked player orientation: a labelled Rotate control toggles portrait/landscape independent of the device sensor, and a brief tappable suggestion offers to rotate to the orientation the device is held in while a video plays
 
 ## implementation direction
 
@@ -50,6 +51,9 @@ it should be simple elegant, we can use as many android defaults as we want we d
 3. **Run release regression checks.** Build debug and signed release APKs, run the unit tests and release vital lint, and verify the release APK signature. On the Pad 7, exercise representative MP4 and MKV files, AVC and HEVC playback, track switching, subtitles, playback controls, and saved progress. Confirm that installing the signed APK over the previous build preserves the library state and playback data.
 
    **Status:** the PC-side matrix passed at `a9bb7d1` on a fresh offline Gradle run: 24 JVM tests passed, debug and signed release APKs assembled, release vital lint passed, debug lint reported zero errors and zero `NewApi` findings, and `apksigner` verified the release signature. The physical Pad 7 regression pass, the physical Android 10 checks, and the device-dependent questions in the ignored `test-media/REGRESSION_SET.md` remain pending.
+4. **Lock orientation per screen.** Keep the library portrait by default and give the player a manually locked portrait/landscape choice through a labelled **Rotate** control, independent of the device sensor. While a video plays, briefly offer a tappable **Rotate to …** suggestion for the orientation the device is held in. Keep the explicit orientation working on Android 16 large screens.
+
+   **Status:** implemented and emulator-verified; physical verification is pending. 40 JVM tests pass, 12 of them covering the orientation mapping and suggestion logic. On `LightPlayer_API36` and `LightPlayer_API29` (both sw800dp), the library opens portrait, the Rotate control toggles the lock with playback state preserved across the configuration change, the suggestion appears only after a stable opposite device orientation and never repeats for a replayed sensor reading, and the library returns to portrait after leaving the player. The activity declares `PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY` so `screenOrientation` and `setRequestedOrientation()` keep working when targeting API 36; a controlled A/B confirmed the opt-out is load-bearing. Physical checks on the Xiaomi Pad 7 and a physical Android 10 device — the Rotate control, suggestion timing against the real accelerometer (the emulator checks injected sensor values), and the letterboxed compat-mode presentation — remain pending.
 
 ## post-0.0.0 candidates
 

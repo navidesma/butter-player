@@ -17,6 +17,7 @@ The current development build (`0.0.0`) requires Android 10 (API 29) or later. V
 - Supports external SRT, WebVTT, ASS, and SSA subtitles through the Tracks sheet. A subtitle folder can be retained for automatic same-name matching under Android scoped storage.
 - Uses a compact custom playback overlay with play/pause, release-to-seek timeline scrubbing that remains visible while held, real-time horizontal swipe-to-seek, left-side brightness and right-side media-volume swipes, five-second double-tap seeking, hold-for-2× playback, and embedded track selection. Playback brightness is saved app-wide, rather than per video.
 - Keeps the screen awake only during active playback. Video uses immersive system bars while controls are hidden; tapping to reveal controls also reveals safely inset status and navigation bars. Library keeps both bars visible without overlapping its header.
+- Manages screen orientation explicitly: the library is portrait by default, while the player keeps a manually locked orientation that ignores the device sensor. A labelled **Rotate** control toggles portrait/landscape, and while a video plays the player briefly raises a tappable **Rotate to …** suggestion when the device is held in the other orientation, including while the controls are hidden. Rotation is an Android configuration change the app already handles, so live playback, the MediaSession, progress, and saved settings survive it unchanged. See [Orientation on Android 16 large screens](#orientation-on-android-16-large-screens).
 - Pauses playback when the app loses foreground visibility, including Home/backgrounding and tablet lock; background video playback is intentionally out of scope.
 - Uses an active MediaSession for audio focus and system media-button control while the app is open. The session is bound to a forwarding player that ignores system Play, media-button resume, and session seeking while a software-decoding offer is pending or a playback error is shown; normal playback responds to them as usual.
 - Saves local playback progress every five seconds and when playback pauses or a new file is chosen. Reopening a sufficiently watched document resumes automatically and briefly offers **Start over** above the timeline.
@@ -44,6 +45,27 @@ If Windows Gradle fails with `Unable to establish loopback connection` and a sta
 For the optimized, signed personal release APK, run `.\gradlew.bat :app:assembleRelease`. R8 minification and resource shrinking are enabled. The output for manual installation is `app\build\outputs\apk\release\app-release.apk`. Its self-signed keystore and signing configuration are intentionally tracked at `signing/light-player-release.jks` and `release-signing.properties` so future builds can update an installed copy. Keep both files unchanged and private to this personal project.
 
 `test-media/` is intentionally ignored by Git. It holds local samples only.
+
+## Orientation on Android 16 large screens
+
+Light Player requires explicit orientation control: the library is portrait by default and the player is manually locked to portrait or landscape. For apps targeting API 36, Android 16 ignores orientation, resizability, and aspect-ratio restrictions on displays whose smallest width is 600dp or larger — that includes `android:screenOrientation` and runtime `setRequestedOrientation()`, which would leave the Rotate control and the library's portrait default doing nothing on the reference tablet. Source: the Android 16 behavior changes and the large-screen device compatibility guide on developer.android.com.
+
+The app therefore declares the supported opt-out on its single activity:
+
+```xml
+<activity android:screenOrientation="portrait" …>
+    <property
+        android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
+        android:value="true" />
+</activity>
+```
+
+Limits of this approach, from the same official documentation:
+
+- The opt-out is **temporary**: it stops applying once the app targets API level 37. Orientation control then needs a different approach (for example, adapting the layout instead of locking orientation) before raising `targetSdk`.
+- With the opt-out, a restricted activity runs in the platform's compatibility mode on large screens, so a portrait library shown on a landscape window can be letterboxed, exactly as in earlier Android versions.
+- Displays under 600dp smallest width (phones) are unaffected in either case.
+- The `<property>` manifest element only exists from API 31; older Android parsers skip unknown manifest elements, so declaring it is safe with `minSdk 29`. Lint's `LockedOrientationActivity` warning for the manifest lock is expected and deliberate; the project's gate remains zero errors and zero `NewApi` findings.
 
 ## Validation notes
 
