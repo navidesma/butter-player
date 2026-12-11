@@ -1,5 +1,7 @@
 package ir.navid.lightplayer
 
+import android.content.Context
+import android.os.Handler
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -8,9 +10,14 @@ import androidx.media3.common.util.CodecSpecificDataUtil
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
+import androidx.media3.exoplayer.video.VideoRendererEventListener
+import java.util.ArrayList
 
 internal const val UNSUPPORTED_HARDWARE_VIDEO_MESSAGE =
     "This video is not supported by the device's hardware decoder."
@@ -64,6 +71,100 @@ internal open class VideoDecoderSelector(
 internal class HardwareVideoDecoderSelector(
     delegate: MediaCodecSelector = MediaCodecSelector.DEFAULT,
 ) : VideoDecoderSelector(VideoDecoderPolicy(), delegate)
+
+/**
+ * The decoder-initialization candidates: every hardware decoder, but only the first software
+ * decoder. Media3 walks this list when the decoder it picked cannot start; keeping every
+ * hardware candidate is what lets a hardware attempt retry the device's other hardware
+ * decoders, while capping software at one candidate keeps an approved one-session retry on the
+ * single software decoder Media3 picks instead of silently wandering to another one: the user
+ * approves software playback for the session, not a particular decoder.
+ */
+@OptIn(markerClass = [UnstableApi::class])
+internal fun limitSoftwareDecoderInitCandidates(candidates: List<MediaCodecInfo>): List<MediaCodecInfo> {
+    val limited = ArrayList<MediaCodecInfo>(candidates.size)
+    var seenSoftwareDecoder = false
+    candidates.forEach { candidate ->
+        when {
+            candidate.hardwareAccelerated -> limited.add(candidate)
+            !seenSoftwareDecoder -> {
+                seenSoftwareDecoder = true
+                limited.add(candidate)
+            }
+        }
+    }
+    return limited
+}
+
+/**
+ * A video renderer that caps the software decoders Media3 may initialize at one. This is the
+ * narrowest hook for keeping Media3's decoder-initialization fallback hardware-only:
+ * [getDecoderInfos] feeds codec initialization alone (Media3 probes format support through its
+ * own static `MediaCodecUtil` path), so the override cannot alter track eligibility, and the
+ * [MediaCodecSelector] keeps deciding the candidates of every decoding mode, so the cap is a
+ * no-op while hardware-only decoding excludes software decoders entirely.
+ */
+@OptIn(markerClass = [UnstableApi::class])
+internal class SoftwareCappedVideoRenderer(
+    builder: MediaCodecVideoRenderer.Builder,
+) : MediaCodecVideoRenderer(builder) {
+
+    protected override fun getDecoderInfos(
+        mediaCodecSelector: MediaCodecSelector,
+        format: Format,
+        requiresSecureDecoder: Boolean,
+    ): List<MediaCodecInfo> = limitSoftwareDecoderInitCandidates(
+        super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder)
+    )
+}
+
+/**
+ * The app's renderers with Media3's decoder-initialization fallback enabled for the video
+ * renderer alone. [DefaultRenderersFactory] exposes that fallback only as a factory-wide flag
+ * that would also make audio initialization wander between audio decoders, and hard-wires a
+ * stock video renderer, so the video builder is mirrored here to install
+ * [SoftwareCappedVideoRenderer] with the fallback enabled. The [MediaCodecSelector] still
+ * decides the candidates of every decoding mode, so a hardware-only attempt can only fall back
+ * to another hardware decoder, and when every candidate fails to initialize Media3 reports the
+ * first decoder's failure, which keeps the one-session software offer unchanged. Parameters the
+ * factory leaves at its own defaults stay at the matching Media3 Builder defaults.
+ */
+@OptIn(markerClass = [UnstableApi::class])
+internal class VideoDecoderFallbackRenderersFactory(
+    context: Context,
+    mediaCodecSelector: MediaCodecSelector,
+) : DefaultRenderersFactory(context) {
+    init {
+        setMediaCodecSelector(mediaCodecSelector)
+        setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+    }
+
+    override fun buildVideoRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        eventHandler: Handler,
+        eventListener: VideoRendererEventListener,
+        allowedVideoJoiningTimeMs: Long,
+        out: ArrayList<Renderer>,
+    ) {
+        out.add(
+            SoftwareCappedVideoRenderer(
+                MediaCodecVideoRenderer.Builder(context)
+                    .setCodecAdapterFactory(getCodecAdapterFactory())
+                    .setMediaCodecSelector(mediaCodecSelector)
+                    .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+                    .setEnableDecoderFallback(true)
+                    .setEventHandler(eventHandler)
+                    .setEventListener(eventListener)
+                    .setMaxDroppedFramesToNotify(
+                        DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY,
+                    )
+            )
+        )
+    }
+}
 
 // Media3 can otherwise play the audio alone when no video renderer supports the file.
 internal fun Tracks.hasUnsupportedVideo(): Boolean =

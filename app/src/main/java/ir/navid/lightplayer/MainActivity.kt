@@ -45,7 +45,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -670,18 +669,17 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
 }
 
 /**
- * The player wired to the hardware-first [VideoDecoderSelector]. Media3 marks the renderers
- * factory and the seek parameters as an unstable API surface, so the opt-in is accepted for this
- * builder only.
+ * The player wired to the hardware-first [VideoDecoderSelector]. Its renderers factory turns on
+ * Media3's decoder-initialization fallback for the video renderer alone, so a hardware attempt
+ * tries the device's other hardware decoders before playback fails; audio renderers keep their
+ * single-decoder behavior. Media3 marks the renderers factory and the seek parameters as an
+ * unstable API surface, so the opt-in is accepted for this builder only.
  */
 @OptIn(markerClass = [UnstableApi::class])
 private fun buildExoPlayer(context: Context, decoderPolicy: VideoDecoderPolicy): ExoPlayer =
     ExoPlayer.Builder(context)
         .setRenderersFactory(
-            DefaultRenderersFactory(context)
-                .setMediaCodecSelector(VideoDecoderSelector(decoderPolicy))
-                .setEnableDecoderFallback(false)
-                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF),
+            VideoDecoderFallbackRenderersFactory(context, VideoDecoderSelector(decoderPolicy)),
         )
         .build()
         .apply {

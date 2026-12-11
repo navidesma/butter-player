@@ -95,6 +95,45 @@ class HardwareVideoDecodingTest {
         assertFalse(audioOnly.hasUnsupportedVideo())
     }
 
+    @Test
+    fun everyHardwareDecoderStaysAnInitCandidate() {
+        val first = decoder("first", MimeTypes.VIDEO_H264, hardware = true)
+        val second = decoder("second", MimeTypes.VIDEO_H264, hardware = true)
+
+        assertEquals(
+            listOf(first, second),
+            limitSoftwareDecoderInitCandidates(listOf(first, second)),
+        )
+    }
+
+    @Test
+    fun onlyTheFirstSoftwareDecoderStaysAnInitCandidate() {
+        val first = decoder("first", MimeTypes.VIDEO_AV1, hardware = false)
+        val second = decoder("second", MimeTypes.VIDEO_AV1, hardware = false)
+
+        assertEquals(
+            listOf(first),
+            limitSoftwareDecoderInitCandidates(listOf(first, second)),
+        )
+    }
+
+    @Test
+    fun mixedCandidatesKeepTheirOrderAndTheFirstSoftwareDecoder() {
+        val hardware = decoder("hardware", MimeTypes.VIDEO_H264, hardware = true)
+        val firstSoftware = decoder("first-software", MimeTypes.VIDEO_H264, hardware = false)
+        val secondSoftware = decoder("second-software", MimeTypes.VIDEO_H264, hardware = false)
+
+        assertEquals(
+            listOf(hardware, firstSoftware),
+            limitSoftwareDecoderInitCandidates(listOf(hardware, firstSoftware, secondSoftware)),
+        )
+    }
+
+    @Test
+    fun noCandidatesStayNoCandidates() {
+        assertEquals(emptyList<MediaCodecInfo>(), limitSoftwareDecoderInitCandidates(emptyList()))
+    }
+
     private fun decoder(name: String, mimeType: String, hardware: Boolean): MediaCodecInfo =
         MediaCodecInfo.newInstance(
             name, mimeType, mimeType, null, hardware, !hardware, hardware, false, false,

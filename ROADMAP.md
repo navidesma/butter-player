@@ -17,6 +17,7 @@ Android 10 (API 29) is the build's `minSdk`. The app targets API 36 and compiles
 ## video decoding policy
 
 - Start every playback session with Android's hardware video decoders. If hardware cannot play the video and a software decoder can handle it, offer an explicit **Play once with software decoding** action.
+- If the first hardware video decoder fails to initialize, Media3 retries the device's other hardware decoders before playback fails. Only initialization walks the hardware list: a decoder that fails mid-stream is not retried on another hardware decoder, and the selector still excludes software decoders until approval, so the fallback can only land on hardware. An approved software retry initializes exactly one software decoder — the first Media3 picks — and never falls through to a second one silently. Audio renderer initialization is unchanged. Device validation of this fallback is pending.
 - Approval applies to the current playback session. Pausing, resuming, or seeking stays within that session. Reopening a video or selecting another one starts with hardware decoding again. An approved retry after a mid-video hardware failure resumes from the failure position.
 - Keep a **Software decoding** indicator visible whenever a software decoder is actively decoding the video, including while playback controls are hidden.
 - Start with Android's built-in software video codecs. Evaluate bundled decoders only if representative files reveal a coverage gap.
