@@ -9,8 +9,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.Window
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +31,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,6 +62,7 @@ import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
@@ -504,6 +502,7 @@ internal fun PlayerScreen(
                     else -> playbackPositionMs
                 },
                 durationMs = durationMs,
+                isScrubbing = isScrubbing,
                 playbackError = playbackError,
                 softwareDecodingActive = softwareDecodingActive,
                 softwarePlaybackOffer = softwarePlaybackOffer,
@@ -520,9 +519,12 @@ internal fun PlayerScreen(
                     scrubPositionMs = playbackPositionMs
                 },
                 onScrubFinished = {
-                    player.seekTo(scrubPositionMs)
+                    player.seekToExactly(scrubPositionMs)
                     isScrubbing = false
                     controlsVisible = true
+                },
+                onScrubCancelled = {
+                    isScrubbing = false
                 },
                 onOpenLibrary = onOpenLibrary,
                 onShowTracks = { isTrackSheetVisible = true },
@@ -755,6 +757,7 @@ private fun PlayerControls(
     fileName: String,
     playbackPositionMs: Long,
     durationMs: Long,
+    isScrubbing: Boolean,
     playbackError: String?,
     softwareDecodingActive: Boolean,
     softwarePlaybackOffer: SoftwarePlaybackOffer?,
@@ -762,6 +765,7 @@ private fun PlayerControls(
     onScrub: (Long) -> Unit,
     onScrubStarted: () -> Unit,
     onScrubFinished: () -> Unit,
+    onScrubCancelled: () -> Unit,
     onOpenLibrary: () -> Unit,
     onShowTracks: () -> Unit,
     playerOrientation: PlayerOrientation,
@@ -771,13 +775,7 @@ private fun PlayerControls(
     onPlayOnceWithSoftwareDecoding: () -> Unit,
     onDismissSoftwarePlayback: () -> Unit,
 ) {
-    val timelineInteractionSource = remember { MutableInteractionSource() }
-    val isTimelinePressed by timelineInteractionSource.collectIsPressedAsState()
     val isPlaybackBlocked = playbackError != null || softwarePlaybackOffer != null
-
-    LaunchedEffect(isTimelinePressed) {
-        if (isTimelinePressed) onScrubStarted()
-    }
 
     Column(
         modifier = Modifier
@@ -860,13 +858,15 @@ private fun PlayerControls(
                 }
             }
             if (durationMs > 0L) {
-                Slider(
-                    value = playbackPositionMs.toFloat().coerceIn(0f, durationMs.toFloat()),
+                PlayerTimeline(
+                    positionMs = playbackPositionMs,
+                    durationMs = durationMs,
                     enabled = !isPlaybackBlocked,
-                    onValueChange = { onScrub(it.toLong()) },
-                    onValueChangeFinished = onScrubFinished,
-                    valueRange = 0f..durationMs.toFloat(),
-                    interactionSource = timelineInteractionSource,
+                    isScrubbing = isScrubbing,
+                    onScrub = onScrub,
+                    onScrubStarted = onScrubStarted,
+                    onScrubFinished = onScrubFinished,
+                    onScrubCancelled = onScrubCancelled,
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(formatTime(playbackPositionMs), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium)
@@ -1131,6 +1131,23 @@ private fun ExoPlayer.disableSubtitles() {
 private fun ExoPlayer.seekBy(offsetMs: Long) {
     val maximumPosition = duration.coerceAtLeast(0L)
     seekTo((currentPosition + offsetMs).coerceIn(0L, maximumPosition))
+}
+
+/**
+ * Commits the timeline's release-to-seek with Media3's exact seek parameters, leaving every
+ * other seek path on the player's closest-sync default.
+ *
+ * `ExoPlayer` has no per-seek parameters, so this switches the parameter around the single
+ * [seekTo]: both [setSeekParameters] calls and the seek itself enqueue messages on the
+ * playback thread in call order, so the playback thread resolves the seek while exact is in
+ * effect and restores closest-sync before any later seek is processed. The same ordering makes
+ * the restore safe when the timeline commits from the main thread while playback is running.
+ */
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+private fun ExoPlayer.seekToExactly(positionMs: Long) {
+    setSeekParameters(SeekParameters.EXACT)
+    seekTo(positionMs)
+    setSeekParameters(SeekParameters.CLOSEST_SYNC)
 }
 
 private fun Format.trackLabel(trackType: Int, trackIndex: Int): String {
