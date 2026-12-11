@@ -53,6 +53,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Side-by-side dev variant: distinct application ID and a debug-only launcher
+            // label (see app/src/debug/res/values/strings.xml) keep it installable next to
+            // the release app. Release identity, name, and signing stay untouched.
+            applicationIdSuffix = ".dev"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

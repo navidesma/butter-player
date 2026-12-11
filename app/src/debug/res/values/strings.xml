@@ -1,0 +1,4 @@
+<resources>
+    <!-- Debug-only overlay of the main strings: the debug variant's launcher label. -->
+    <string name="app_name">Light Player Dev</string>
+</resources>

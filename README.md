@@ -36,6 +36,8 @@ The current development build (`0.0.0`) requires Android 10 (API 29) or later. V
 
 4. Install `app\build\outputs\apk\debug\app-debug.apk` on an Android 10 or later device, the `LightPlayer_API29` AVD, or the `LightPlayer_API36` AVD.
 
+The debug variant is the side-by-side dev build: the `debug` build type applies `applicationIdSuffix ".dev"`, so its application ID is `ir.navid.lightplayer.dev`, and a debug-only overlay at `app\src\debug\res\values\strings.xml` changes its launcher label to **Light Player Dev**. It installs next to the release app without sharing its data. The release identity, name, and signing are untouched: the signed release remains `ir.navid.lightplayer` with the **Light Player** label. Note that older git-ignored validation scripts under `test-media\` address the debug app as `ir.navid.lightplayer`; update those references to `ir.navid.lightplayer.dev` before re-running them.
+
 Run `:app:testDebugUnitTest` for local JVM checks of the decoding policy: hardware-only selection and unsupported-track rejection, plus software-playback consent, profile-aware offer matching, offer matching to the current file, session reset on file change, and the approved-software selector ordering. These tests do not start a device or emulator.
 
 `minSdk` is 29, `targetSdk` remains 36, and compilation still uses Android SDK Platform 36.1. The library reads `MediaStore` videos with version-specific access: `READ_EXTERNAL_STORAGE` (declared with `maxSdkVersion="32"`) is requested on Android 10–12, and `READ_MEDIA_VIDEO` is requested on Android 13 and later. Individual videos remain available through the system document picker regardless of library access.
