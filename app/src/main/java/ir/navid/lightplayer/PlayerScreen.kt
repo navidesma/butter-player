@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.Window
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +78,7 @@ private const val CONTROL_HIDE_DELAY_MS = 3_500L
 private const val ROTATION_SUGGESTION_TIMEOUT_MS = 5_000L
 private const val SWIPE_SEEK_MS_PER_PIXEL = 120L
 private const val SWIPE_SEEK_UPDATE_INTERVAL_MS = 75L
+private const val DOUBLE_TAP_FEEDBACK_DURATION_MS = 3_000L
 private const val PLAYBACK_GESTURE_PREFERENCES = "playback_gesture_preferences"
 private const val PLAYBACK_BRIGHTNESS_KEY = "playback_brightness"
 private const val DEFAULT_PLAYBACK_BRIGHTNESS = 0.5f
@@ -97,6 +100,11 @@ private enum class PlayerGestureMode {
 private data class GestureAdjustment(
     val label: String,
     val percentage: Int,
+)
+
+private data class DoubleTapFeedback(
+    val amountMs: Long,
+    val targetMs: Long,
 )
 
 private class PlaybackBrightnessController(context: Context) {
@@ -170,7 +178,7 @@ fun EmptyPlayerState(hardwareSupport: String, onOpenVideo: () -> Unit) {
 private fun buildPlayerView(
     context: Context,
     player: ExoPlayer,
-    gestureListener: View.OnTouchListener,
+    gestureListener: PlayerVideoGestureListener,
 ): PlayerView = PlayerView(context).apply {
     useController = false
     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -186,6 +194,15 @@ private fun buildPlayerView(
     )
     this.player = player
     setOnTouchListener(gestureListener)
+    // Cancels a still-pending single-tap confirmation when the surface leaves the window, so no
+    // deferred tap toggles the controls of a player screen that is already gone.
+    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) = Unit
+
+        override fun onViewDetachedFromWindow(view: View) {
+            gestureListener.onDetach()
+        }
+    })
 }
 
 @Composable
@@ -232,6 +249,14 @@ internal fun PlayerScreen(
     var volumeGestureDistancePx by remember { mutableStateOf(0f) }
     var volumeGestureValue by remember { mutableLongStateOf(0L) }
     var gestureAdjustment by remember { mutableStateOf<GestureAdjustment?>(null) }
+    /**
+     * The position the current multi-tap seek sequence started from, so its transient feedback
+     * reports the cumulative move instead of a per-tap slice. Only the taps of one sequence use
+     * it; a later tap that starts a new sequence replaces it with that sequence's own base.
+     */
+    var doubleTapSequenceBaseMs by remember { mutableLongStateOf(0L) }
+    var doubleTapFeedback by remember { mutableStateOf<DoubleTapFeedback?>(null) }
+    var doubleTapFeedbackId by remember { mutableIntStateOf(0) }
     var isStartOverVisible by remember { mutableStateOf(false) }
     var rotationSuggestion by remember { mutableStateOf<PlayerOrientation?>(null) }
     /**
@@ -245,6 +270,12 @@ internal fun PlayerScreen(
     var lastStableDeviceOrientation by remember { mutableStateOf<PlayerOrientation?>(null) }
     val shouldUpdatePlayerPosition by rememberUpdatedState(!isScrubbing && !isSwipeSeeking)
     val isAwaitingSoftwareApproval by rememberUpdatedState(softwarePlaybackOffer != null)
+    /**
+     * The gesture listener is remembered per player, so the error string itself must flow through
+     * [rememberUpdatedState]: a plain capture in the listener would keep the value from the
+     * composition that created it (always before any error existed) and never block a seek.
+     */
+    val currentPlaybackError by rememberUpdatedState(playbackError)
     val context = LocalContext.current
     val activity = context.findActivity()
     val brightnessController = remember(context.applicationContext) {
@@ -280,10 +311,41 @@ internal fun PlayerScreen(
             onTap = {
                 if (!isAwaitingSoftwareApproval) controlsVisible = !controlsVisible
             },
-            onDoubleTap = { x, width ->
-                if (!isAwaitingSoftwareApproval) {
-                    player.seekBy(if (x < width / 2f) -SEEK_INTERVAL_MS else SEEK_INTERVAL_MS)
-                    controlsVisible = true
+            onSeekTap = { offsetMs, sequenceSeekIndex ->
+                // A double-tap seek belongs to the same blocked states as every other seek: the
+                // offer path owns an unprepared player, an error means playback is stopped, and an
+                // unknown duration means no target exists yet.
+                if (isAwaitingSoftwareApproval || currentPlaybackError != null) {
+                    return@PlayerVideoGestureListener
+                }
+                when (
+                    val resolution = resolveDoubleTapSeekTarget(
+                        playerPositionMs = player.currentPosition,
+                        durationMs = player.duration.coerceAtLeast(0L),
+                        offsetMs = offsetMs,
+                    )
+                ) {
+                    DoubleTapSeekResolution.Unavailable -> Unit
+                    is DoubleTapSeekResolution.Seek -> {
+                        player.seekToExactly(resolution.targetMs)
+                        // The player's reported position already carries the requested target,
+                        // so the next tap of a rapid sequence accumulates from it. A rapid burst
+                        // reports within itself: the first seek of a sequence reports from the
+                        // position it started at, every later tap of that sequence from the shared
+                        // base, so the chip shows the cumulative move instead of a per-tap slice.
+                        val sequenceBaseMs = if (sequenceSeekIndex == 1) {
+                            resolution.baseMs
+                        } else {
+                            doubleTapSequenceBaseMs
+                        }
+                        doubleTapSequenceBaseMs = sequenceBaseMs
+                        doubleTapFeedback = DoubleTapFeedback(
+                            amountMs = resolution.targetMs - sequenceBaseMs,
+                            targetMs = resolution.targetMs,
+                        )
+                        doubleTapFeedbackId += 1
+                        controlsVisible = true
+                    }
                 }
             },
             onSpeedBoostChanged = { isSpeedBoostActive = it && !isAwaitingSoftwareApproval },
@@ -312,6 +374,11 @@ internal fun PlayerScreen(
             onSwipeSeekFinished = {
                 if (isSwipeSeeking) player.seekTo(swipeSeekPositionMs)
                 isSwipeSeeking = false
+                // The position display is suppressed while the swipe owns it (controls show the
+                // live swipe value), and the 250 ms refresh loop only runs while playing, so a
+                // swipe that ends while paused would leave the elapsed label on its pre-swipe
+                // value. The requested target is exactly what the player reports, so adopt it.
+                playbackPositionMs = swipeSeekPositionMs
                 controlsVisible = true
             },
             onVerticalGestureStarted = { side ->
@@ -377,13 +444,6 @@ internal fun PlayerScreen(
                 }
                 gestureAdjustment = null
             },
-            shouldPassThroughToControls = { x, y, width, height ->
-                controlsVisible && (
-                    (y < height * 0.18f && (x < width * 0.24f || x > width * 0.76f)) ||
-                        (x in width * 0.4f..width * 0.6f && y in height * 0.35f..height * 0.65f) ||
-                        y > height * 0.72f
-                    )
-            },
         )
     }
 
@@ -441,6 +501,11 @@ internal fun PlayerScreen(
     }
     LaunchedEffect(controlsVisible) {
         onSystemBarsVisible(controlsVisible)
+    }
+    LaunchedEffect(doubleTapFeedbackId) {
+        if (doubleTapFeedbackId == 0) return@LaunchedEffect
+        delay(DOUBLE_TAP_FEEDBACK_DURATION_MS)
+        doubleTapFeedback = null
     }
     LaunchedEffect(resumeStartOverRequestId) {
         if (resumeStartOverRequestId > 0) {
@@ -571,6 +636,19 @@ internal fun PlayerScreen(
                 style = MaterialTheme.typography.headlineSmall,
             )
         }
+        doubleTapFeedback?.let { feedback ->
+            Text(
+                text = doubleTapFeedbackLabel(feedback.amountMs, feedback.targetMs),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(y = 72.dp)
+                    .zIndex(2f)
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
+                    .padding(16.dp),
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+        }
         gestureAdjustment?.let { adjustment ->
             Text(
                 text = "${adjustment.label} ${adjustment.percentage}%",
@@ -606,11 +684,27 @@ internal fun PlayerScreen(
     }
 }
 
+/**
+ * Owns every touch on the video surface.
+ *
+ * The `GestureDetector` keeps the scroll (swipe-seek / brightness / volume) and long-press (2×)
+ * handling that was already validated; the tap side no longer relies on its inference. A
+ * [DoubleTapSeekArbiter] decides single tap versus multi-tap seek sequence, so one deliberate
+ * double tap seeks exactly once, rapid repeated taps keep seeking without toggling the overlay,
+ * and no third tap of a burst can fall through to a control. The Compose control overlay sits
+ * above this surface and consumes the touches that actually land on its controls — including the
+ * Material minimum touch targets around small controls such as the central Play/Pause button — so
+ * the listener does not carve out control regions itself: a tap that does not hit a real control
+ * belongs to the gesture layer, not a dead zone around the controls. A second finger landing
+ * while a sequence is open ends it through [DoubleTapSeekArbiter.onCancel], since a multi-pointer
+ * touch is never a double tap, and the view's detach cancels any still-pending single-tap
+ * confirmation so no deferred tap fires after the player screen is gone.
+ */
 private class PlayerVideoGestureListener(
     context: android.content.Context,
     private val player: ExoPlayer,
     private val onTap: () -> Unit,
-    private val onDoubleTap: (x: Float, width: Int) -> Unit,
+    private val onSeekTap: (offsetMs: Long, sequenceSeekIndex: Int) -> Unit,
     private val onSpeedBoostChanged: (Boolean) -> Unit,
     private val onSwipeSeekStarted: () -> Unit,
     private val onSwipeSeekDragged: (distancePx: Float) -> Unit,
@@ -618,28 +712,34 @@ private class PlayerVideoGestureListener(
     private val onVerticalGestureStarted: (VerticalGestureSide) -> Unit,
     private val onVerticalGestureDragged: (side: VerticalGestureSide, distancePx: Float, height: Float) -> Unit,
     private val onVerticalGestureFinished: (VerticalGestureSide) -> Unit,
-    private val shouldPassThroughToControls: (x: Float, y: Float, width: Int, height: Int) -> Boolean,
 ) : View.OnTouchListener {
-    private var isSwipeSeeking = false
     private var isSpeedBoostActive = false
-    private var isPassingThroughToControls = false
     private var gestureMode = PlayerGestureMode.NONE
     private var viewWidth = 0
     private var viewHeight = 0
+    private var attachedView: View? = null
+    private val singleTapConfirmation: Runnable = Runnable { tapArbiter.onTapConfirmationTimeout() }
+    private val tapArbiter = DoubleTapSeekArbiter(
+        nowMs = { SystemClock.elapsedRealtime() },
+        doubleTapTimeoutMs = ViewConfiguration.getDoubleTapTimeout().toLong(),
+        doubleTapSlopPx = ViewConfiguration.get(context).scaledDoubleTapSlop.toFloat(),
+        touchSlopPx = ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
+        seekOffsetForTap = { x, width -> if (x < width / 2f) -SEEK_INTERVAL_MS else SEEK_INTERVAL_MS },
+        scheduleSingleTapConfirmation = {
+            attachedView?.postDelayed(singleTapConfirmation, ViewConfiguration.getDoubleTapTimeout().toLong())
+        },
+        cancelSingleTapConfirmation = { attachedView?.removeCallbacks(singleTapConfirmation) },
+        onEvent = { event ->
+            when (event) {
+                DoubleTapEvent.SingleTap -> onTap()
+                is DoubleTapEvent.Seek -> onSeekTap(event.offsetMs, event.sequenceSeekIndex)
+            }
+        },
+    )
     private val detector = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(event: MotionEvent): Boolean = true
-
-            override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
-                onTap()
-                return true
-            }
-
-            override fun onDoubleTap(event: MotionEvent): Boolean {
-                onDoubleTap(event.x, viewWidth)
-                return true
-            }
 
             override fun onLongPress(event: MotionEvent) {
                 if (player.isPlaying) {
@@ -647,6 +747,7 @@ private class PlayerVideoGestureListener(
                     isSpeedBoostActive = true
                     onSpeedBoostChanged(true)
                 }
+                tapArbiter.onLongPress()
             }
 
             override fun onScroll(
@@ -670,7 +771,6 @@ private class PlayerVideoGestureListener(
                     }
                     when (gestureMode) {
                         PlayerGestureMode.HORIZONTAL_SEEK -> {
-                            isSwipeSeeking = true
                             onSwipeSeekStarted()
                         }
 
@@ -706,31 +806,28 @@ private class PlayerVideoGestureListener(
         },
     )
 
+    fun onDetach() {
+        tapArbiter.onCancel()
+    }
+
     override fun onTouch(view: View, event: MotionEvent): Boolean {
+        attachedView = view
         viewWidth = view.width
         viewHeight = view.height
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            isPassingThroughToControls = shouldPassThroughToControls(
-                event.x,
-                event.y,
-                view.width,
-                view.height,
-            )
-        }
-        if (isPassingThroughToControls) {
-            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-                isPassingThroughToControls = false
-            }
-            return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> tapArbiter.onDown(event.x, event.y)
+            MotionEvent.ACTION_MOVE -> tapArbiter.onMove(event.x, event.y)
+            MotionEvent.ACTION_UP -> tapArbiter.onUp(event.x, event.y, viewWidth)
+            // An extra finger makes the touch a multi-pointer gesture, never a tap sequence: the
+            // first finger's lift is then a pointer-up the arbiter never sees, so the open
+            // sequence must not survive to be joined by the last finger's coordinates.
+            MotionEvent.ACTION_POINTER_DOWN -> tapArbiter.onCancel()
+            MotionEvent.ACTION_CANCEL -> tapArbiter.onCancel()
         }
         detector.onTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
             when (gestureMode) {
-                PlayerGestureMode.HORIZONTAL_SEEK -> {
-                    onSwipeSeekFinished()
-                    isSwipeSeeking = false
-                }
-
+                PlayerGestureMode.HORIZONTAL_SEEK -> onSwipeSeekFinished()
                 PlayerGestureMode.BRIGHTNESS -> onVerticalGestureFinished(VerticalGestureSide.BRIGHTNESS)
                 PlayerGestureMode.VOLUME -> onVerticalGestureFinished(VerticalGestureSide.VOLUME)
                 PlayerGestureMode.NONE -> Unit
@@ -1128,15 +1225,12 @@ private fun ExoPlayer.disableSubtitles() {
         .build()
 }
 
-private fun ExoPlayer.seekBy(offsetMs: Long) {
-    val maximumPosition = duration.coerceAtLeast(0L)
-    seekTo((currentPosition + offsetMs).coerceIn(0L, maximumPosition))
-}
-
 /**
- * Commits the timeline's release-to-seek with Media3's exact seek parameters, leaving every
- * other seek path on the player's closest-sync default.
+ * Commits a discrete seek — the timeline's release-to-seek or one double-tap step — with Media3's
+ * exact seek parameters, leaving the continuous swipe-seek on the player's closest-sync default.
  *
+ * Exact seeking matters for double-tap steps in long-GOP media, where closest-sync can land an
+ * isolated five-second backward tap on the same keyframe the playback position already sits on.
  * `ExoPlayer` has no per-seek parameters, so this switches the parameter around the single
  * [seekTo]: both [setSeekParameters] calls and the seek itself enqueue messages on the
  * playback thread in call order, so the playback thread resolves the seek while exact is in
