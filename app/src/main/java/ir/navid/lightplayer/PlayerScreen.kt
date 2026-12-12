@@ -364,7 +364,12 @@ internal fun PlayerScreen(
                 ) {
                     DoubleTapSeekResolution.Unavailable -> Unit
                     is DoubleTapSeekResolution.Seek -> {
-                        player.seekToExactly(resolution.targetMs)
+                        // A repeated tap whose target is clamped to the position an in-flight
+                        // step already requested re-requests it; [isDuplicateSeekTarget] skips
+                        // the redundant seek. The feedback below still shows the cumulative move.
+                        if (!isDuplicateSeekTarget(player.currentPosition, resolution.targetMs)) {
+                            player.seekToExactly(resolution.targetMs)
+                        }
                         // The player's reported position already carries the requested target,
                         // so the next tap of a rapid sequence accumulates from it. A rapid burst
                         // reports within itself: the first seek of a sequence reports from the
@@ -409,7 +414,16 @@ internal fun PlayerScreen(
                 }
             },
             onSwipeSeekFinished = {
-                if (isSwipeSeeking) player.seekTo(swipeSeekPositionMs)
+                // The 75 ms limiter already issued this exact target when the finger stopped
+                // here, so re-requesting it would only run the same seek machinery twice (see
+                // [isDuplicateSeekTarget]). A trailing target the limiter dropped still
+                // compares unequal and seeks.
+                if (
+                    isSwipeSeeking &&
+                        !isDuplicateSeekTarget(player.currentPosition, swipeSeekPositionMs)
+                ) {
+                    player.seekTo(swipeSeekPositionMs)
+                }
                 isSwipeSeeking = false
                 // The position display is suppressed while the swipe owns it (controls show the
                 // live swipe value), and the 250 ms refresh loop only runs while playing, so a
@@ -621,7 +635,11 @@ internal fun PlayerScreen(
                     scrubPositionMs = playbackPositionMs
                 },
                 onScrubFinished = {
-                    player.seekToExactly(scrubPositionMs)
+                    // Skipping here is the duplicate case [isDuplicateSeekTarget] documents:
+                    // inert unless the release targets the position the player already reports.
+                    if (!isDuplicateSeekTarget(player.currentPosition, scrubPositionMs)) {
+                        player.seekToExactly(scrubPositionMs)
+                    }
                     isScrubbing = false
                     controlsVisible = true
                 },
@@ -765,6 +783,11 @@ private class PlayerVideoGestureListener(
     private var gestureMode = PlayerGestureMode.NONE
     private var viewWidth = 0
     private var viewHeight = 0
+    /**
+     * The x of the last `ACTION_MOVE` the surface saw, so the release can fold in the travel
+     * between the final move sample and the lift (see [onTouch]).
+     */
+    private var lastSurfaceX = 0f
     private var attachedView: View? = null
     private val singleTapConfirmation: Runnable = Runnable { tapArbiter.onTapConfirmationTimeout() }
     private val tapArbiter = DoubleTapSeekArbiter(
@@ -864,7 +887,10 @@ private class PlayerVideoGestureListener(
         viewHeight = view.height
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> tapArbiter.onDown(event.x, event.y)
-            MotionEvent.ACTION_MOVE -> tapArbiter.onMove(event.x, event.y)
+            MotionEvent.ACTION_MOVE -> {
+                tapArbiter.onMove(event.x, event.y)
+                lastSurfaceX = event.x
+            }
             MotionEvent.ACTION_UP -> tapArbiter.onUp(event.x, event.y, viewWidth)
             // An extra finger makes the touch a multi-pointer gesture, never a tap sequence: the
             // first finger's lift is then a pointer-up the arbiter never sees, so the open
@@ -875,7 +901,18 @@ private class PlayerVideoGestureListener(
         detector.onTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
             when (gestureMode) {
-                PlayerGestureMode.HORIZONTAL_SEEK -> onSwipeSeekFinished()
+                PlayerGestureMode.HORIZONTAL_SEEK -> {
+                    // The final touch sample arrives with the lift, so the release x can sit
+                    // past the last MOVE the swipe accumulated from. Fold that trailing travel
+                    // in before the release commit — [onSwipeSeekDragged] makes it the new
+                    // swipe target — so the playhead lands where the finger stopped instead of
+                    // one move sample behind. A zero gap, the common case, makes this a no-op,
+                    // and a cancelled gesture must not move the target.
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        onSwipeSeekDragged(event.x - lastSurfaceX)
+                    }
+                    onSwipeSeekFinished()
+                }
                 PlayerGestureMode.BRIGHTNESS -> onVerticalGestureFinished(VerticalGestureSide.BRIGHTNESS)
                 PlayerGestureMode.VOLUME -> onVerticalGestureFinished(VerticalGestureSide.VOLUME)
                 PlayerGestureMode.NONE -> Unit
@@ -1336,6 +1373,62 @@ private fun ExoPlayer.disableSubtitles() {
         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         .build()
 }
+
+/**
+ * Whether a discrete seek would re-request the position the player already reports, so the
+ * caller can skip it and let an in-flight seek finish instead of queueing a duplicate.
+ *
+ * `ExoPlayer.seekTo` masks the player's playback information on the calling thread before the
+ * seek is processed (verified against the Media3 1.10.1 bytecode: `ExoPlayerImpl.seekTo` masks
+ * through `maskWindowPositionMsOrGetPeriodPositionUs`, which stores the *unadjusted* requested
+ * target), and `getCurrentPosition()` returns that unadjusted target until the seek resolves.
+ * An exact equality therefore means a seek to this exact target is already in flight — under
+ * whatever parameters that request carried — or playback genuinely rests here. Equality alone
+ * cannot tell the caller which, so each call site must be able to justify skipping on it:
+ *
+ * - The **swipe release** is where equality proves a genuine duplicate. Its 75 ms limiter
+ *   issued the very same `seekTo` to the very same target under the same default parameters,
+ *   so skipping discards a byte-identical request — and this is the one duplicate Media3 does
+ *   *not* collapse internally. `ExoPlayerImplInternal.seekToInternal` short-circuits only when
+ *   the seek-parameter-**adjusted** target equals the reported position; the swipe uses
+ *   closest-sync parameters, so while the limiter's request is still in flight the reported
+ *   position is the *unadjusted* masked target, and off-keyframe it does not equal its own
+ *   closest-sync adjustment. The duplicate would therefore run the full seek path
+ *   (`seekToPeriodPosition`: stop the renderers, mask the state, and re-read the media period
+ *   at the same sync point the pending request is already landing on — the prepared period is
+ *   reused, so this is seek machinery, not a decoder restart) for a playhead that ends where
+ *   the pending request already targets. No on-screen latency win is claimed for it: the
+ *   pending request lands at the same sync point in the same time either way, which is why
+ *   before/after buffering measurements matched. The provable benefit is the skipped redundant
+ *   seek itself. This is the case that fires in normal use.
+ * - The **exact commits** (timeline release, double tap) engage the guard only when their
+ *   target is the position the player already reports: a drag that returns to its anchor, or a
+ *   double-tap step fully clamped at the media start or end. These are exactly the requests
+ *   Media3's own short-circuit already collapses while `READY` or `BUFFERING` — an exact
+ *   target is its own adjusted value — so the skip saves the app-side buffer-state mask and
+ *   the message round trip, not a decoder restart. Their independent value is at `ENDED`,
+ *   where Media3 deliberately skips the short-circuit: whether the guard can engage there is
+ *   media-dependent, because at `ENDED` the reported position is the last sample's position
+ *   rather than the duration (observed 90007 ms for a 90000 ms fixture), so only a file whose
+ *   last sample lands exactly at the duration can compare equal. `IDLE` cannot reach either
+ *   call site: the guarded double tap is rejected while the software offer or an error is
+ *   shown, and the timeline renders and stays disabled for both.
+ *
+ * The one case equality conflates rather than proves is a pending *closest-sync* request
+ * masking the reported position while an exact commit targets the same number: the pending
+ * request resolves to its nearest sync point, so the skipped exact seek would have landed up
+ * to one GOP away. That needs a cross-gesture coincidence — the previous request masked the
+ * position to exactly the number the next commit clamps to or returns its anchor to — and its
+ * outcomes differ only inside the same GOP the user's own previous request already targeted,
+ * so no guard here can silently drop a seek to a genuinely different place.
+ *
+ * A seek that has resolved usually reports a position a few milliseconds off its requested
+ * target (the frame the extractor actually lands on), so a genuinely new target almost never
+ * compares equal and this guard stays inert for it; the inequality is exact, not
+ * tolerance-based, so a nearby but different target always seeks.
+ */
+internal fun isDuplicateSeekTarget(currentPositionMs: Long, targetMs: Long): Boolean =
+    currentPositionMs == targetMs
 
 /**
  * Commits a discrete seek — the timeline's release-to-seek or one double-tap step — with Media3's

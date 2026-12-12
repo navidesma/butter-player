@@ -144,13 +144,14 @@ internal class TimelineDragScrubber(
 /**
  * The player timeline: a wide rounded track with a thumb and a 56 dp touch target.
  *
- * A normal horizontal drag moves the playhead one to one with the finger. Lifting the finger
- * upward without releasing progressively slows the drag — the horizontal deltas stay relative,
- * so vertical movement never jumps the playhead and returning to the bar continues from the
- * current position. No seek is issued while the drag is held; a single exact seek is committed
- * on release (see `PlayerScreen`'s `onScrubFinished`). Tapping the track places the playhead at
- * the tapped point, keyboard arrows step through the timeline, and the adjustable slider
- * semantics stay available to accessibility services.
+ * A normal horizontal drag moves the playhead one to one with the finger, including the travel
+ * between the last move sample and the lift, which the release commit adopts as its target.
+ * Lifting the finger upward without releasing progressively slows the drag — the horizontal
+ * deltas stay relative, so vertical movement never jumps the playhead and returning to the bar
+ * continues from the current position. No seek is issued while the drag is held; a single exact
+ * seek is committed on release (see `PlayerScreen`'s `onScrubFinished`). Tapping the track
+ * places the playhead at the tapped point, keyboard arrows step through the timeline, and the
+ * adjustable slider semantics stay available to accessibility services.
  */
 @Composable
 internal fun PlayerTimeline(
@@ -370,6 +371,24 @@ private fun Modifier.timelineGestures(
                     change.consume()
                     gestureCommitted = true
                     if (isDragging) {
+                        // The final touch sample arrives with the lift, so the release x can
+                        // sit past the last MOVE the scrubber saw. Finish the drag at the
+                        // finger's real position so the one release seek targets it: a
+                        // bar-level release keeps the absolute mapping, a lifted release
+                        // applies the trailing delta at the release lift, which cannot jump
+                        // because both are the same computation the drag itself used.
+                        if (fingerIsAtBar) {
+                            onScrub(scrubber.dragAtBar(change.position.x - thumbInsetPx, isRtl))
+                        } else {
+                            val releaseLiftPx = trackCenterYPx - change.position.y
+                            onScrub(
+                                scrubber.dragAboveBar(
+                                    change.position.x - previousX,
+                                    releaseLiftPx,
+                                    isRtl,
+                                )
+                            )
+                        }
                         onScrubFinished()
                     } else {
                         onScrubStarted()
