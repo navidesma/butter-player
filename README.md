@@ -20,9 +20,10 @@ The current development build (`0.0.0`) requires Android 10 (API 29) or later. V
 - Manages screen orientation explicitly: the library is portrait by default, while the player keeps a manually locked orientation that ignores the device sensor. A labelled **Rotate** control toggles portrait/landscape, and while a video plays the player briefly raises a tappable **Rotate to …** suggestion when the device is held in the other orientation, including while the controls are hidden. Rotation is an Android configuration change the app already handles, so live playback, the MediaSession, progress, and saved settings survive it unchanged. See [Orientation on Android 16 large screens](#orientation-on-android-16-large-screens).
 - Pauses playback when the app loses foreground visibility, including Home/backgrounding and tablet lock; background video playback is intentionally out of scope.
 - Uses an active MediaSession for audio focus and system media-button control while the app is open. The session is bound to a forwarding player that ignores system Play, media-button resume, and session seeking while a software-decoding offer is pending or a playback error is shown; normal playback responds to them as usual.
-- Saves local playback progress every five seconds and when playback pauses or a new file is chosen. Reopening a sufficiently watched document resumes automatically and briefly offers **Start over** above the timeline.
+- Saves local playback progress every five seconds and when playback pauses or a new file is chosen. Reopening a sufficiently watched document resumes automatically and briefly offers **Start over** below the central playback action.
 - Remembers each video's selected audio track and subtitle choice, including **No subtitles** and manually selected external subtitle files, then restores them when that video is reopened.
 - Uses Vazirmatn for Media3 subtitle rendering, including external subtitles.
+- Pins the interface to English and left-to-right regardless of the Android locale, while user content (filenames, metadata titles, subtitle cues) keeps its own script and direction. Time readouts keep ASCII digits on every locale.
 
 ## Build and run
 

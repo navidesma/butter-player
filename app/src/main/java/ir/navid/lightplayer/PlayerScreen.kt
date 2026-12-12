@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -48,10 +49,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
@@ -84,6 +89,28 @@ private const val PLAYBACK_BRIGHTNESS_KEY = "playback_brightness"
 private const val DEFAULT_PLAYBACK_BRIGHTNESS = 0.5f
 private const val MIN_PLAYBACK_BRIGHTNESS = 0.05f
 const val EXTERNAL_SUBTITLE_TRACK_KEY = "id:external-subtitle"
+/**
+ * The central Play/Pause action keeps one fixed touch target in both of its states, so the
+ * double-tap gesture regions that flank it keep stable boundaries and a tap that misses the
+ * action by a few pixels seeks in either state.
+ */
+private val CENTRAL_ACTION_WIDTH = 72.dp
+private val CENTRAL_ACTION_HEIGHT = 56.dp
+/**
+ * The transient seek and gesture feedback anchors this far above and below the central action's
+ * center, clear of its fixed touch target. A short landscape can shrink the region between the
+ * top row and the bottom unit below twice this distance; [Modifier.feedbackAnchor] then shrinks
+ * the offset so a chip's own bounds stay inside the region instead of covering a persistent
+ * control.
+ */
+private val TRANSIENT_FEEDBACK_OFFSET = 72.dp
+/**
+ * Half the height a transient feedback chip reaches with its padding, plus the margin that must
+ * stay between a chip and whatever it must clear: the region's edges, and the central action's
+ * fixed touch target.
+ */
+private val TRANSIENT_CHIP_HALF_HEIGHT = 16.dp
+private val TRANSIENT_CHIP_EDGE_MARGIN = 4.dp
 
 private enum class VerticalGestureSide {
     BRIGHTNESS,
@@ -268,6 +295,16 @@ internal fun PlayerScreen(
      * chip and lets the next stable move to the opposite orientation raise a fresh one.
      */
     var lastStableDeviceOrientation by remember { mutableStateOf<PlayerOrientation?>(null) }
+    /**
+     * The center of the region between the controls' top row and bottom controls, in root
+     * coordinates, as [PlayerControls] reports it, together with that region's height. Only
+     * persistent content sizes that region, so the central action stays at this one position
+     * whatever the transient messages add, and the transient feedback anchored here keeps the
+     * same position once the controls hide.
+     */
+    var controlsCenterYPx by remember { mutableStateOf<Float?>(null) }
+    var controlsRegionHeightPx by remember { mutableStateOf<Float?>(null) }
+    var overlayHeightPx by remember { mutableIntStateOf(0) }
     val shouldUpdatePlayerPosition by rememberUpdatedState(!isScrubbing && !isSwipeSeeking)
     val isAwaitingSoftwareApproval by rememberUpdatedState(softwarePlaybackOffer != null)
     /**
@@ -546,7 +583,7 @@ internal fun PlayerScreen(
         onRotateTo(target)
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned { overlayHeightPx = it.size.height }) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { viewContext ->
@@ -602,6 +639,10 @@ internal fun PlayerScreen(
                 },
                 onPlayOnceWithSoftwareDecoding = onPlayOnceWithSoftwareDecoding,
                 onDismissSoftwarePlayback = onDismissSoftwarePlayback,
+                onCenterRegionPositioned = { centerYPx, regionHeightPx ->
+                    controlsCenterYPx = centerYPx
+                    controlsRegionHeightPx = regionHeightPx
+                },
             )
         }
         rotationSuggestion?.let { suggestion ->
@@ -618,7 +659,12 @@ internal fun PlayerScreen(
         if (isSpeedBoostActive) {
             Text(
                 text = "2×",
-                modifier = Modifier.align(Alignment.Center).background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f)).padding(16.dp),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .feedbackAnchor(controlsCenterYPx, controlsRegionHeightPx, overlayHeightPx, -TRANSIENT_FEEDBACK_OFFSET)
+                    .zIndex(2f)
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
+                    .padding(16.dp),
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.headlineSmall,
             )
@@ -628,7 +674,7 @@ internal fun PlayerScreen(
                 text = "${formatTime(swipeSeekPositionMs)} / ${formatTime(durationMs)}",
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .offset(y = (-72).dp)
+                    .feedbackAnchor(controlsCenterYPx, controlsRegionHeightPx, overlayHeightPx, -TRANSIENT_FEEDBACK_OFFSET)
                     .zIndex(2f)
                     .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
                     .padding(16.dp),
@@ -641,7 +687,7 @@ internal fun PlayerScreen(
                 text = doubleTapFeedbackLabel(feedback.amountMs, feedback.targetMs),
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .offset(y = 72.dp)
+                    .feedbackAnchor(controlsCenterYPx, controlsRegionHeightPx, overlayHeightPx, TRANSIENT_FEEDBACK_OFFSET)
                     .zIndex(2f)
                     .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
                     .padding(16.dp),
@@ -654,6 +700,8 @@ internal fun PlayerScreen(
                 text = "${adjustment.label} ${adjustment.percentage}%",
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .feedbackAnchor(controlsCenterYPx, controlsRegionHeightPx, overlayHeightPx, -TRANSIENT_FEEDBACK_OFFSET)
+                    .zIndex(2f)
                     .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
                     .padding(16.dp),
                 color = MaterialTheme.colorScheme.onSurface,
@@ -871,6 +919,7 @@ private fun PlayerControls(
     onStartOver: () -> Unit,
     onPlayOnceWithSoftwareDecoding: () -> Unit,
     onDismissSoftwarePlayback: () -> Unit,
+    onCenterRegionPositioned: (centerYPx: Float, regionHeightPx: Float) -> Unit,
 ) {
     val isPlaybackBlocked = playbackError != null || softwarePlaybackOffer != null
 
@@ -881,62 +930,81 @@ private fun PlayerControls(
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
     ) {
+        // The top of the overlay keeps the Software decoding badge above the Library control,
+        // both leading, clear of the status bar in every orientation.
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (softwareDecodingActive) {
                 SoftwareDecodingBadge()
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                FilledTonalButton(
-                    onClick = onOpenLibrary,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    Text("Library", style = MaterialTheme.typography.labelLarge)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(
-                        onClick = { onRotateTo(playerOrientation.toggled()) },
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    ) {
-                        Text(
-                            stringResource(
-                                if (playerOrientation == PlayerOrientation.PORTRAIT) R.string.rotate_to_landscape
-                                else R.string.rotate_to_portrait,
-                            ),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = onShowTracks,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    ) {
-                        Text("Tracks", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
+            FilledTonalButton(
+                onClick = onOpenLibrary,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text("Library", style = MaterialTheme.typography.labelLarge)
             }
         }
-        Button(
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-            onClick = onTogglePlayback,
-            enabled = !isPlaybackBlocked,
+        // The video area between the top row and the bottom controls. Only persistent content
+        // sizes this region — the transient messages below the central action never enter the
+        // flow that measures it — so the central action keeps one fixed position and the
+        // transient feedback anchored to this center never moves a persistent control.
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .onGloballyPositioned { coordinates ->
+                    onCenterRegionPositioned(
+                        coordinates.positionInRoot().y + coordinates.size.height / 2f,
+                        coordinates.size.height.toFloat(),
+                    )
+                },
         ) {
-            Text(if (isPlaying) "Pause" else "Play")
+            Button(
+                onClick = onTogglePlayback,
+                enabled = !isPlaybackBlocked,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(width = CENTRAL_ACTION_WIDTH, height = CENTRAL_ACTION_HEIGHT),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+            ) {
+                Text(if (isPlaying) "Pause" else "Play")
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                softwarePlaybackOffer?.let { offer ->
+                    SoftwareDecodingOffer(
+                        onPlayOnceWithSoftwareDecoding = onPlayOnceWithSoftwareDecoding,
+                        onDismissSoftwarePlayback = onDismissSoftwarePlayback,
+                    )
+                }
+                playbackError?.let { error ->
+                    Text(
+                        text = "Playback failed: $error",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (showStartOver) {
+                    Button(
+                        modifier = Modifier.align(Alignment.Start),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        onClick = onStartOver,
+                        enabled = !isPlaybackBlocked,
+                    ) {
+                        Text("Start over", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
         }
+        // The bottom controls stay bottom-anchored as one unit, identical in portrait and
+        // landscape: the filename, the wide timeline with its aligned elapsed/total labels, and
+        // the grouped Tracks/Rotate row beneath them.
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            softwarePlaybackOffer?.let { offer ->
-                SoftwareDecodingOffer(
-                    onPlayOnceWithSoftwareDecoding = onPlayOnceWithSoftwareDecoding,
-                    onDismissSoftwarePlayback = onDismissSoftwarePlayback,
-                )
-            }
-            playbackError?.let { error ->
-                Text(
-                    text = "Playback failed: $error",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
             Text(
                 text = fileName,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -944,16 +1012,6 @@ private fun PlayerControls(
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium,
             )
-            if (showStartOver) {
-                Button(
-                    modifier = Modifier.align(Alignment.Start),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    onClick = onStartOver,
-                    enabled = !isPlaybackBlocked,
-                ) {
-                    Text("Start over", style = MaterialTheme.typography.labelMedium)
-                }
-            }
             if (durationMs > 0L) {
                 PlayerTimeline(
                     positionMs = playbackPositionMs,
@@ -970,8 +1028,62 @@ private fun PlayerControls(
                     Text(formatTime(durationMs), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium)
                 }
             }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                FilledTonalButton(
+                    onClick = { onRotateTo(playerOrientation.toggled()) },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        stringResource(
+                            if (playerOrientation == PlayerOrientation.PORTRAIT) R.string.rotate_to_landscape
+                            else R.string.rotate_to_portrait,
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onShowTracks,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text("Tracks", style = MaterialTheme.typography.labelLarge)
+                }
+            }
         }
     }
+}
+
+/**
+ * Anchors a transient feedback text to the central playback action: [PlayerControls] reports the
+ * center of the region between its top row and its bottom controls, and the signed [offset] keeps
+ * the text clear of the action's fixed touch target. The chips stay outside the controls' layout,
+ * so showing them cannot move a persistent control, and the anchor survives the controls hiding.
+ *
+ * The offset shrinks when the region is too short for it — a short landscape can leave less than
+ * the default distance between the action and each persistent control — so the chip's own bounds
+ * stay inside the region. The action's touch target stays clear above all: a region too short for
+ * both invariants keeps the action clear and lets the chip touch the nearest persistent control
+ * rather than cover the primary one.
+ */
+private fun Modifier.feedbackAnchor(
+    centerYPx: Float?,
+    regionHeightPx: Float?,
+    overlayHeightPx: Int,
+    offset: Dp,
+): Modifier = offset {
+    val actionHalfPx = CENTRAL_ACTION_HEIGHT.toPx() / 2f
+    val chipClearancePx = (TRANSIENT_CHIP_HALF_HEIGHT + TRANSIENT_CHIP_EDGE_MARGIN).toPx()
+    val minOffsetPx = actionHalfPx + chipClearancePx
+    val availableHalfPx = (regionHeightPx ?: overlayHeightPx.toFloat()) / 2f
+    val maxOffsetPx = (availableHalfPx - chipClearancePx).coerceAtLeast(minOffsetPx)
+    val signedOffsetPx = offset.toPx()
+    val magnitudePx = (if (signedOffsetPx < 0f) -signedOffsetPx else signedOffsetPx)
+        .coerceIn(minOffsetPx, maxOffsetPx)
+    val anchoredOffsetPx = if (signedOffsetPx < 0f) -magnitudePx else magnitudePx
+    val center = centerYPx ?: overlayHeightPx / 2f
+    IntOffset(0, (center - overlayHeightPx / 2f + anchoredOffsetPx).roundToInt())
 }
 
 @Composable
@@ -1250,10 +1362,15 @@ private fun Format.trackLabel(trackType: Int, trackIndex: Int): String {
 
     val languageCode = language?.trim().orEmpty()
     if (languageCode.isNotEmpty() && languageCode != C.LANGUAGE_UNDETERMINED) {
-        val languageLabel = Locale.forLanguageTag(languageCode).displayLanguage.trim()
+        // The language fallback is interface text, so it renders in the interface locale rather
+        // than the device's: this sheet stays English on a Persian device while an embedded
+        // label above it still keeps its own language.
+        val languageLabel = Locale.forLanguageTag(languageCode)
+            .getDisplayLanguage(InterfaceLocale)
+            .trim()
         if (languageLabel.isNotEmpty()) {
             return languageLabel.replaceFirstChar { firstCharacter ->
-                firstCharacter.titlecase(Locale.getDefault())
+                firstCharacter.titlecase(InterfaceLocale)
             }
         }
     }
@@ -1272,6 +1389,13 @@ private fun Format.trackPreferenceKey(): String =
             bitrate.toString(),
         ).joinToString(separator = "\u001F")
 
+/**
+ * Formats a player or library position as `H:MM:SS` or `MM:SS`.
+ *
+ * The locale is pinned to the interface locale because this is an interface readout: `String.format`
+ * otherwise follows [java.util.Locale.getDefault] and a Persian or Arabic device locale rewrites
+ * the digits and separators in its script. User content never flows through this formatter.
+ */
 fun formatTime(timeMs: Long): String {
     val totalSeconds = (timeMs / 1_000).coerceAtLeast(0L)
     val hours = totalSeconds / 3_600
@@ -1279,8 +1403,8 @@ fun formatTime(timeMs: Long): String {
     val seconds = totalSeconds % 60
 
     return if (hours > 0) {
-        "%d:%02d:%02d".format(hours, minutes, seconds)
+        "%d:%02d:%02d".format(InterfaceLocale, hours, minutes, seconds)
     } else {
-        "%d:%02d".format(minutes, seconds)
+        "%d:%02d".format(InterfaceLocale, minutes, seconds)
     }
 }

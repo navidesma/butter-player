@@ -193,6 +193,7 @@ internal fun resolveDoubleTapSeekTarget(
 /**
  * The transient label for a double-tap seek: the cumulative amount the sequence moved and the
  * resulting position, so the direction, the amount, and the clamped edge result are all visible.
+ * The interface locale keeps the digits and the decimal separator ASCII on any device locale.
  */
 internal fun doubleTapFeedbackLabel(amountMs: Long, targetMs: Long): String =
-    "%+.1f s · %s".format(amountMs / 1000.0, formatTime(targetMs))
+    "%+.1f s · %s".format(InterfaceLocale, amountMs / 1000.0, formatTime(targetMs))

@@ -3,8 +3,10 @@ package ir.navid.lightplayer
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.media.MediaCodecList
 import android.net.Uri
+import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.OpenableColumns
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +37,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -78,8 +83,49 @@ private fun videoLibraryPermission(): String =
         Manifest.permission.READ_EXTERNAL_STORAGE
     }
 
+/**
+ * The single activity's base context, with the interface locale overriding only the locale of an
+ * otherwise empty configuration.
+ *
+ * A locale-only override is what really leaves every other field following the device. The
+ * framework re-applies a configuration context's stored override on top of every later
+ * configuration change, and [Configuration.updateFrom] copies every field the override defines
+ * while skipping the undefined ones. A full copy of the launch configuration would therefore
+ * keep re-pinning its launch-time orientation, screen size, and density across the rotations
+ * this activity handles in place instead of being recreated.
+ *
+ * The user's font scale is carried over because a fresh [Configuration] defaults to `1` and
+ * `updateFrom` copies a defined scale verbatim, so the default would silently disable
+ * accessibility text scaling. A font-scale change is not among the manifest's handled changes,
+ * so it recreates this activity and re-reads that value.
+ *
+ * `AppBundleLocaleChanges` is suppressed with intent: this is not a per-app language feature and
+ * the app has no translations to switch between, so the system's `LocaleManager` machinery is not
+ * the right tool. The pin is only what keeps the single English interface left-to-right.
+ */
+@SuppressLint("AppBundleLocaleChanges")
+private fun Context.withInterfaceLocale(): Context {
+    val baseConfiguration = resources.configuration
+    return createConfigurationContext(
+        Configuration().apply {
+            setLocale(InterfaceLocale)
+            fontScale = baseConfiguration.fontScale
+        },
+    )
+}
+
 class MainActivity : ComponentActivity() {
     private lateinit var systemBarsController: WindowInsetsControllerCompat
+
+    /**
+     * The whole activity — the Compose tree and every View it inflates, including the Media3
+     * `PlayerView` — resolves against the English interface locale, so a right-to-left device
+     * locale cannot mirror the app's own layout. This wraps only this process's resource
+     * configuration: the device locale, system UI, and the app's stored data are untouched.
+     */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.withInterfaceLocale())
+    }
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,7 +137,13 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             LightPlayerTheme {
-                LightPlayerApp(onSystemBarsVisible = ::setSystemBarsVisible)
+                // The view hierarchy's direction would already resolve left-to-right through
+                // [attachBaseContext]; this pins the same direction for Compose in words, so the
+                // library, the player overlay, and the tracks sheet stay left-to-right whatever
+                // the device locale. User content inside a `Text` keeps its own bidi shaping.
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    LightPlayerApp(onSystemBarsVisible = ::setSystemBarsVisible)
+                }
             }
         }
     }
