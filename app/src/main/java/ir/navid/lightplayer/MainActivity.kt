@@ -1,24 +1,20 @@
 package ir.navid.lightplayer
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.media.MediaCodecList
 import android.net.Uri
-import android.annotation.SuppressLint
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
-import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -28,7 +24,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,34 +33,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.media3.common.MediaItem
-import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.MediaMetadata
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.ForwardingPlayer
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.SeekParameters
-import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.session.MediaSession
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
-import kotlin.math.abs
 
-private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
-private const val MINIMUM_RESUME_POSITION_MS = 10_000L
-private const val RESUME_END_MARGIN_MS = 10_000L
-private const val RESUME_DURATION_TOLERANCE_MS = 5_000L
 private const val SUBTITLE_FOLDER_PREFERENCES = "subtitle_settings"
 private const val SUBTITLE_FOLDER_URI_KEY = "subtitle_folder_uri"
 private const val LIBRARY_PREFERENCES = "library_settings"
@@ -76,7 +56,7 @@ private const val LAST_LIBRARY_FOLDER_PATH_KEY = "last_library_folder_path"
  * caps at API 32 so newer devices never install it.
  */
 private fun videoLibraryPermission(): String =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_VIDEO
     } else {
         Manifest.permission.READ_EXTERNAL_STORAGE
@@ -93,8 +73,8 @@ private fun videoLibraryPermission(): String =
  * keep re-pinning its launch-time orientation, screen size, and density across the rotations
  * this activity handles in place instead of being recreated.
  *
- * The user's font scale is carried over because a fresh [Configuration] defaults to `1` and
- * `updateFrom` copies a defined scale verbatim, so the default would silently disable
+ * The user's font scale is carried over because a fresh [Configuration] defaults `fontScale` to
+ * `1` and `updateFrom` copies a defined scale verbatim, so the default would silently disable
  * accessibility text scaling. A font-scale change is not among the manifest's handled changes,
  * so it recreates this activity and re-reads that value.
  *
@@ -128,6 +108,14 @@ class MainActivity : ComponentActivity() {
      */
     private val pendingShareTarget = mutableStateOf<VideoShareTarget>(VideoShareTarget.Ignore)
     private val pendingShareToken = mutableIntStateOf(0)
+    /** Whether the activity is currently the picture-in-picture window. */
+    private val inPictureInPicture = mutableStateOf(false)
+    /**
+     * Latched once the activity entered picture-in-picture, so [onDestroy] can tell the dismissal
+     * of that window — the activity finishing while it was the PiP window — from an ordinary
+     * finish, even when the mode-change callback has already reset the flag.
+     */
+    private var hadPictureInPicture = false
 
     private fun deliverVideoIntent(intent: Intent) {
         val target = intent.videoShareTarget()
@@ -140,7 +128,7 @@ class MainActivity : ComponentActivity() {
      * The whole activity — the Compose tree and every View it inflates, including the Media3
      * `PlayerView` — resolves against the English interface locale, so a right-to-left device
      * locale cannot mirror the app's own layout. This wraps only this process's resource
-     * configuration: the device locale, system UI, and the app's stored data are untouched.
+     * configuration: the device locale, system UI, and stored data are untouched.
      */
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase.withInterfaceLocale())
@@ -171,6 +159,7 @@ class MainActivity : ComponentActivity() {
                         onSystemBarsVisible = ::setSystemBarsVisible,
                         pendingShareTarget = pendingShareTarget.value,
                         pendingShareToken = pendingShareToken.intValue,
+                        isInPictureInPicture = inPictureInPicture.value,
                     )
                 }
             }
@@ -187,6 +176,61 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         deliverVideoIntent(intent)
+    }
+
+    /**
+     * The user is leaving this activity on their own — Home, Recents, or a gesture — while a
+     * video is playing and the mini player is on and available: the activity becomes the
+     * picture-in-picture window instead of losing the foreground, so playback runs on inside it
+     * and the pause-on-foreground-loss rule does not engage.
+     *
+     * Either way this is the last moment the app is still in the foreground, so the playback
+     * service is positioned for the audio handoff a leave can turn into now — starting it later,
+     * from a dismissed mini window, is refused on Android 12 and later.
+     */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val controller = PlaybackController.getOrNull() ?: return
+        if (controller.shouldEnterPictureInPicture()) {
+            val params = PictureInPictureParams.Builder().apply {
+                controller.pictureInPictureAspectRatio()?.let { aspectRatio -> setAspectRatio(aspectRatio) }
+            }.build()
+            runCatching { enterPictureInPictureMode(params) }
+        }
+        controller.prepareForUserLeave()
+    }
+
+    @Suppress("DEPRECATION") // The two-arg variant is API 30+; the one-arg callback is the API 29 path.
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode)
+        if (isInPictureInPictureMode) hadPictureInPicture = true
+        inPictureInPicture.value = isInPictureInPictureMode
+        val controller = PlaybackController.getOrNull()
+        controller?.isInPictureInPicture = isInPictureInPictureMode
+        if (!isInPictureInPictureMode && controller != null) {
+            // Leaving the mini player is either an expand back to fullscreen or a dismissal, and
+            // the activity's lifecycle state tells them apart: an expand brings it to STARTED or
+            // above, where the foreground rules and the composition take over — the service that
+            // waited out the mini window goes idle, since the app's own window holds the process
+            // again; a dismissal leaves it stopped with no destruction to come (the system can
+            // un-pin the task without finishing the activity), which is the foreground-loss
+            // decision the user expects.
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                controller.handleForegroundLoss(inPictureInPicture = false)
+            } else {
+                controller.handlePictureInPictureExpanded()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        // Finishing while the activity was the picture-in-picture window is the user dismissing
+        // the mini player: hand playback to the background audio service when the settings say so,
+        // before the composition's disposal decides whether to release everything.
+        if (isFinishing && hadPictureInPicture) {
+            PlaybackController.getOrNull()?.handlePictureInPictureDismissed()
+        }
+        super.onDestroy()
     }
 
     private fun setSystemBarsVisible(visible: Boolean) {
@@ -220,39 +264,17 @@ private val ACCEPTED_SUBTITLE_MIME_TYPES = arrayOf(
     "application/octet-stream",
 )
 
-private val SUBTITLE_MIME_TYPES = mapOf(
-    "srt" to "application/x-subrip",
-    "vtt" to "text/vtt",
-    "ass" to "text/x-ssa",
-    "ssa" to "text/x-ssa",
-)
-
-private data class ExternalSubtitle(
-    val uriString: String,
-    val displayName: String,
-)
-
-private fun TrackPreferences.externalSubtitle(): ExternalSubtitle? =
-    externalSubtitleUri?.let { uriString ->
-        ExternalSubtitle(uriString, externalSubtitleName.orEmpty())
-    }
-
-private fun TrackPreferences.hasSubtitleChoice(): Boolean =
-    subtitlesDisabled || subtitleTrackKey != null
-
 @Composable
 private fun LightPlayerApp(
     onSystemBarsVisible: (Boolean) -> Unit,
     pendingShareTarget: VideoShareTarget,
     pendingShareToken: Int,
+    isInPictureInPicture: Boolean,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val progressRepository = remember(context.applicationContext) {
         PlaybackProgressRepository(context.applicationContext)
-    }
-    val trackPreferencesRepository = remember(context.applicationContext) {
-        TrackPreferencesRepository(context.applicationContext)
     }
     val subtitlePreferences = remember(context.applicationContext) {
         context.applicationContext.getSharedPreferences(SUBTITLE_FOLDER_PREFERENCES, Context.MODE_PRIVATE)
@@ -262,34 +284,22 @@ private fun LightPlayerApp(
     }
     val scope = rememberCoroutineScope()
     val activity = context.findActivity()
-    var selectedUriString by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
-    var externalSubtitle by remember { mutableStateOf<ExternalSubtitle?>(null) }
-    var currentTrackPreferences by remember { mutableStateOf<TrackPreferences?>(null) }
+    /**
+     * The process's single playback owner. Remembered so a recreated composition reattaches to
+     * the same player — position, track selection, and the software-decoding approval the
+     * controller holds never reload — and released here only when the playback service is not
+     * holding playback past the activity's lifetime.
+     */
+    val controller = remember(context.applicationContext) {
+        PlaybackController.get(context.applicationContext)
+    }
+    val settings = remember(context.applicationContext) {
+        PlaybackSettings(context.applicationContext)
+    }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     var subtitleFolderUriString by remember {
         mutableStateOf(subtitlePreferences.getString(SUBTITLE_FOLDER_URI_KEY, null))
     }
-    var playbackError by remember { mutableStateOf<String?>(null) }
-    val decoderPolicy = remember { VideoDecoderPolicy() }
-    var decodingMode by remember { mutableStateOf<VideoDecodingMode>(VideoDecodingMode.HardwareOnly) }
-    var softwarePlaybackOffer by remember { mutableStateOf<SoftwarePlaybackOffer?>(null) }
-    var softwareVideoDecoderName by remember { mutableStateOf<String?>(null) }
-    /**
-     * The software decoder the current approved session used, remembered when playback reaches
-     * the end so the **Software decoding** badge can come back if the same session plays again.
-     * Media3 reuses a decoder across a restart seek, so `onVideoDecoderInitialized` never fires
-     * again and the badge would stay hidden without this.
-     */
-    var softwareBadgeRestoreName by remember { mutableStateOf<String?>(null) }
-    var tracksVersion by remember { mutableIntStateOf(0) }
-    var mediaRequestId by remember { mutableIntStateOf(0) }
-    var videoSelectionRequestId by remember { mutableIntStateOf(0) }
-    var requestedStartPositionMs by remember { mutableLongStateOf(0L) }
-    var shouldResumeSavedPosition by remember { mutableStateOf(true) }
-    var playerStateVersion by remember { mutableIntStateOf(0) }
-    var resumeCheckedRequestId by remember { mutableIntStateOf(-1) }
-    var resumeStartOverRequestId by remember { mutableIntStateOf(0) }
-    var appliedTrackPreferencesRequestId by remember { mutableIntStateOf(-1) }
     /**
      * A concise message shown in the library when a video another app handed over could not be
      * opened. It clears on a refresh and as soon as any video opens; a message set while the
@@ -315,196 +325,85 @@ private fun LightPlayerApp(
     /**
      * The orientation the player is manually locked to. The library is always portrait; the
      * player keeps whichever orientation the user last chose, and turning the device never
-     * changes it because the requested orientation is sensor-free.
+     * changes it because the requested orientation is sensor-free. Saveable so an activity
+     * destroyed after a background or PiP handoff still restores the lock the user chose.
      */
-    var playerOrientation by remember { mutableStateOf(PlayerOrientation.PORTRAIT) }
-    DisposableEffect(activity, selectedUriString, playerOrientation) {
-        activity?.requestedOrientation = if (selectedUriString == null) {
+    var playerOrientationName by rememberSaveable { mutableStateOf(PlayerOrientation.PORTRAIT.name) }
+    val playerOrientation = remember(playerOrientationName) { PlayerOrientation.valueOf(playerOrientationName) }
+
+    LaunchedEffect(settings.miniPlayerEnabled, settings.backgroundPlaybackEnabled) {
+        controller.setSettings(settings.miniPlayerEnabled, settings.backgroundPlaybackEnabled)
+    }
+    DisposableEffect(activity, controller.selectedUriString, playerOrientation) {
+        activity?.requestedOrientation = if (controller.selectedUriString == null) {
             PlayerOrientation.PORTRAIT.requestedOrientation
         } else {
             playerOrientation.requestedOrientation
         }
         onDispose {}
     }
-    val player = remember(context) {
-        buildExoPlayer(context, decoderPolicy)
-    }
-    val playbackDiagnostics = remember { PlaybackDiagnostics() }
-    val sessionPlaybackBlocker = remember { SessionPlaybackBlocker() }
-    val mediaSession = remember(context, player) {
-        // The session is bound to a forwarding player so system Play (media buttons, Bluetooth,
-        // or another controller) cannot resume audio-only playback while a software-decoding
-        // approval is pending or after the user dismissed it. The in-app controls already block
-        // those states; this keeps system controllers equally blocked.
-        MediaSession.Builder(context, buildSessionPlayer(player, sessionPlaybackBlocker)).build()
-    }
-    LaunchedEffect(softwarePlaybackOffer, playbackError) {
-        sessionPlaybackBlocker.isBlocked = softwarePlaybackOffer != null || playbackError != null
-    }
-    DisposableEffect(player, playbackDiagnostics) {
-        player.addAnalyticsListener(playbackDiagnostics)
-        onDispose { player.removeAnalyticsListener(playbackDiagnostics) }
-    }
-    DisposableEffect(player) {
-        val decoderListener = SoftwareDecoderInitializedListener { name ->
-            softwareVideoDecoderName = name
+    DisposableEffect(controller, activity) {
+        onDispose {
+            // The composition is leaving with the activity. Only the playback service may keep
+            // the controller alive past that — while background audio runs — and a configuration
+            // change recreates the activity and reattaches the new composition to the same
+            // controller, so a rotation, dark-mode, or locale change survives without reloading
+            // the video. Everything else — finishing, or the task being torn down — releases.
+            val activityIsRecreating = activity?.isChangingConfigurations == true
+            if (!controller.heldForBackgroundPlayback && !activityIsRecreating) {
+                controller.release()
+            }
         }
-        player.addAnalyticsListener(decoderListener)
-        onDispose { player.removeAnalyticsListener(decoderListener) }
     }
-    DisposableEffect(lifecycleOwner, player) {
+    /**
+     * The pause-on-foreground-loss rule runs on ON_STOP rather than ON_PAUSE because ON_PAUSE is
+     * exactly what entering picture-in-picture sends: the PiP callback lands first, so the check
+     * the controller makes already knows the activity is the visible PiP window. The live mode is
+     * read here, at stop time, because dismissing the PiP window un-pins the task without letting
+     * the callback matter: the controller must see the mode the activity is in now, not the mode
+     * a callback happened to record.
+     */
+    DisposableEffect(lifecycleOwner, controller, activity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) player.pause()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> controller.handleForegroundLoss(
+                    inPictureInPicture = activity?.isInPictureInPictureMode == true,
+                )
+                Lifecycle.Event.ON_START -> controller.handleActivityStarted()
+                else -> Unit
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    fun progressSnapshot(uriString: String?, displayName: String?): PlaybackProgress? {
-        val durationMs = player.duration
-        val currentMediaUriString = player.currentMediaItem?.localConfiguration?.uri?.toString()
-        if (uriString == null || currentMediaUriString != uriString || durationMs <= 0L) return null
-
-        return PlaybackProgress(
-            uri = uriString,
-            displayName = displayName.orEmpty(),
-            positionMs = player.currentPosition.coerceAtLeast(0L),
-            durationMs = durationMs,
-            lastPlayedAtEpochMs = System.currentTimeMillis(),
-        )
-    }
-
-    fun saveProgress(uriString: String?, displayName: String?) {
-        progressSnapshot(uriString, displayName)?.let { progress ->
-            scope.launch { progressRepository.save(progress) }
-        }
-    }
-
-    fun reloadWithExternalSubtitle(subtitle: ExternalSubtitle?, startPositionMs: Long) {
-        externalSubtitle = subtitle
-        requestedStartPositionMs = startPositionMs.coerceAtLeast(0L)
-        shouldResumeSavedPosition = false
-        mediaRequestId += 1
-    }
-
-    fun updateTrackPreferences(transform: (TrackPreferences) -> TrackPreferences) {
-        val uriString = selectedUriString ?: return
-        val updated = transform(
-            currentTrackPreferences ?: TrackPreferences(
-                uri = uriString,
-                audioTrackKey = null,
-                subtitleTrackKey = null,
-                subtitlesDisabled = false,
-                externalSubtitleUri = null,
-                externalSubtitleName = null,
-            ),
-        )
-        currentTrackPreferences = updated
-        scope.launch { trackPreferencesRepository.save(updated) }
-    }
-
-    fun resetVideoDecoding() {
-        decodingMode = VideoDecodingMode.HardwareOnly
-        decoderPolicy.allowsSoftwareVideoDecoding = false
-        softwarePlaybackOffer = null
-        softwareVideoDecoderName = null
-        softwareBadgeRestoreName = null
-    }
-
-    /**
-     * Stops everything, including audio, after hardware or approved software video decoding
-     * failed, then either offers a one-session software retry or shows the final error.
-     */
-    fun handleVideoDecodingFailure(
-        videoFormat: VideoFormatRequirements?,
-        hardwareMessage: String,
-        softwareMessage: String,
-    ) {
-        val uriString = selectedUriString ?: return
-        val currentMediaUriString = player.currentMediaItem?.localConfiguration?.uri?.toString()
-        if (currentMediaUriString != uriString) return
-        if (softwarePlaybackOffer != null || playbackError != null) return
-        if (videoFormat == null) return
-
-        val failurePositionMs = player.currentPosition.coerceIn(0L, player.duration.coerceAtLeast(0L))
-        saveProgress(uriString, selectedName)
-        player.stop()
-        softwareVideoDecoderName = null
-        softwareBadgeRestoreName = null
-        when (decodingMode) {
-            VideoDecodingMode.HardwareOnly -> {
-                val offer = softwarePlaybackOfferFor(
-                    videoFormat = videoFormat,
-                    uriString = uriString,
-                    mediaRequestId = mediaRequestId,
-                    failurePositionMs = failurePositionMs,
-                    registry = platformVideoDecoderRegistry,
-                )
-                if (offer == null) {
-                    playbackError = NO_VIDEO_DECODER_MESSAGE
-                } else {
-                    softwarePlaybackOffer = offer
-                }
-            }
-
-            is VideoDecodingMode.SoftwareApproved -> playbackError = softwareMessage
-        }
-    }
-
-    fun playOnceWithSoftwareDecoding() {
-        val offer = softwarePlaybackOffer ?: return
-        val uriString = selectedUriString
-        if (uriString == null || !offer.belongsTo(uriString, mediaRequestId)) {
-            softwarePlaybackOffer = null
-            return
-        }
-        decodingMode = VideoDecodingMode.SoftwareApproved(
-            uriString = offer.uriString,
-            mediaRequestId = offer.mediaRequestId,
-            decoderName = offer.decoderName,
-        )
-        decoderPolicy.allowsSoftwareVideoDecoding = true
-        softwarePlaybackOffer = null
-        playbackError = null
-        requestedStartPositionMs = offer.failurePositionMs
-        shouldResumeSavedPosition = false
-        mediaRequestId += 1
-    }
-
-    fun dismissSoftwarePlayback() {
-        if (softwarePlaybackOffer == null) return
-        softwarePlaybackOffer = null
-        playbackError = UNSUPPORTED_HARDWARE_VIDEO_MESSAGE
-    }
 
     fun selectVideo(uriString: String, displayName: String?) {
-        saveProgress(selectedUriString, selectedName)
-        val requestId = videoSelectionRequestId + 1
-        videoSelectionRequestId = requestId
-        resetVideoDecoding()
-        playbackError = null
         libraryMessage = null
-        selectedUriString = uriString
-        selectedName = displayName
-        externalSubtitle = null
-        currentTrackPreferences = null
-        requestedStartPositionMs = 0L
-        shouldResumeSavedPosition = true
-        scope.launch {
-            val savedTrackPreferences = trackPreferencesRepository.find(uriString)
-            val matchedSubtitle = withContext(Dispatchers.IO) {
-                context.findMatchingSubtitle(subtitleFolderUriString, displayName)
-            }
-            if (requestId == videoSelectionRequestId && selectedUriString == uriString) {
-                currentTrackPreferences = savedTrackPreferences
-                externalSubtitle = savedTrackPreferences?.externalSubtitle() ?: matchedSubtitle
-                mediaRequestId += 1
-            }
-        }
+        controller.selectVideo(uriString, displayName, subtitleFolderUriString)
     }
 
     fun selectLibraryFolder(path: String) {
         currentLibraryFolderPath = path
         libraryPreferences.edit().putString(LAST_LIBRARY_FOLDER_PATH_KEY, path).apply()
+    }
+
+    fun leavePlayer() {
+        controller.closePlayback()
+        libraryRefreshVersion += 1
+    }
+
+    /**
+     * A video that plays to its end while the app is the picture-in-picture window leaves a dead
+     * mini player on screen: nothing is playing, and the window's controls cannot act on it.
+     * Sending the task to the back dismisses the PiP window without destroying the activity, so
+     * the controller and the ended video's state survive the next open. Only the mini player's
+     * own window is dismissed — an ended video in the foreground player stays where the user left
+     * it.
+     */
+    LaunchedEffect(controller.videoEnded, isInPictureInPicture) {
+        if (controller.videoEnded && isInPictureInPicture) {
+            activity?.moveTaskToBack(true)
+        }
     }
 
     val openVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -520,7 +419,7 @@ private fun LightPlayerApp(
         if (uri != null) {
             context.persistReadPermission(uri)
             val subtitle = ExternalSubtitle(uri.toString(), context.displayName(uri).orEmpty())
-            updateTrackPreferences { preferences ->
+            controller.updateTrackPreferences { preferences ->
                 preferences.copy(
                     subtitleTrackKey = EXTERNAL_SUBTITLE_TRACK_KEY,
                     subtitlesDisabled = false,
@@ -528,9 +427,9 @@ private fun LightPlayerApp(
                     externalSubtitleName = subtitle.displayName,
                 )
             }
-            reloadWithExternalSubtitle(
+            controller.reloadWithExternalSubtitle(
                 subtitle = subtitle,
-                startPositionMs = player.currentPosition,
+                startPositionMs = controller.player.currentPosition,
             )
         }
     }
@@ -540,14 +439,14 @@ private fun LightPlayerApp(
             val uriString = uri.toString()
             subtitlePreferences.edit().putString(SUBTITLE_FOLDER_URI_KEY, uriString).apply()
             subtitleFolderUriString = uriString
-            val currentPositionMs = player.currentPosition
-            val currentVideoName = selectedName
+            val currentPositionMs = controller.player.currentPosition
+            val currentVideoName = controller.selectedName
             scope.launch {
                 val matchedSubtitle = withContext(Dispatchers.IO) {
                     context.findMatchingSubtitle(uriString, currentVideoName)
                 }
-                if (matchedSubtitle != null && selectedName == currentVideoName) {
-                    reloadWithExternalSubtitle(matchedSubtitle, currentPositionMs)
+                if (matchedSubtitle != null && controller.selectedName == currentVideoName) {
+                    controller.reloadWithExternalSubtitle(matchedSubtitle, currentPositionMs)
                 }
             }
         }
@@ -578,24 +477,8 @@ private fun LightPlayerApp(
             }
         }
     }
-    LaunchedEffect(mediaRequestId) {
-        selectedUriString?.let { uriString ->
-            playbackError = null
-            softwarePlaybackOffer = null
-            softwareVideoDecoderName = null
-            softwareBadgeRestoreName = null
-            resumeCheckedRequestId = -1
-            appliedTrackPreferencesRequestId = -1
-            player.pause()
-            player.setMediaItem(
-                Uri.parse(uriString).mediaItemWithExternalSubtitle(externalSubtitle, selectedName),
-                requestedStartPositionMs,
-            )
-            player.prepare()
-        }
-    }
-    LaunchedEffect(selectedUriString) {
-        if (selectedUriString == null) onSystemBarsVisible(true)
+    LaunchedEffect(controller.selectedUriString) {
+        if (controller.selectedUriString == null) onSystemBarsVisible(true)
     }
     LaunchedEffect(hasVideoAccess, libraryRefreshVersion) {
         isLibraryLoading = true
@@ -616,132 +499,24 @@ private fun LightPlayerApp(
         }
         isLibraryLoading = false
     }
-    LaunchedEffect(player, selectedUriString, selectedName) {
-        while (isActive) {
-            delay(PROGRESS_SAVE_INTERVAL_MS)
-            progressSnapshot(selectedUriString, selectedName)?.let { progressRepository.save(it) }
-        }
-    }
-    LaunchedEffect(selectedUriString, mediaRequestId, playerStateVersion, shouldResumeSavedPosition) {
-        val uriString = selectedUriString ?: return@LaunchedEffect
-        val requestId = mediaRequestId
-        val currentMediaUriString = player.currentMediaItem?.localConfiguration?.uri?.toString()
-        if (
-            playbackError != null ||
-                softwarePlaybackOffer != null ||
-                player.playbackState != Player.STATE_READY ||
-                currentMediaUriString != uriString ||
-                resumeCheckedRequestId == requestId
-        ) {
-            return@LaunchedEffect
-        }
-
-        resumeCheckedRequestId = requestId
-        val progress = if (shouldResumeSavedPosition) progressRepository.find(uriString) else null
-        if (requestId != mediaRequestId) return@LaunchedEffect
-
-        if (progress?.isResumableFor(player.duration) == true) {
-            player.seekTo(progress.positionMs)
-            resumeStartOverRequestId += 1
-        }
-        player.play()
-    }
-    DisposableEffect(player, selectedUriString, selectedName, externalSubtitle?.uriString) {
-        val listener = object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) {
-                softwareVideoDecoderName = null
-                softwareBadgeRestoreName = null
-                val videoFormat = error.videoRendererFormat()
-                if (videoFormat == null) {
-                    playbackError = error.playbackErrorMessage()
-                } else {
-                    handleVideoDecodingFailure(
-                        videoFormat = videoFormat,
-                        hardwareMessage = error.playbackErrorMessage(),
-                        softwareMessage = error.softwareVideoErrorMessage(),
-                    )
-                }
-            }
-
-            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                val unsupportedVideoFormat = tracks.unsupportedVideoFormat()
-                if (unsupportedVideoFormat != null) {
-                    handleVideoDecodingFailure(
-                        videoFormat = unsupportedVideoFormat,
-                        hardwareMessage = UNSUPPORTED_HARDWARE_VIDEO_MESSAGE,
-                        softwareMessage = UNSUPPORTED_SOFTWARE_VIDEO_MESSAGE,
-                    )
-                    return
-                }
-                if (appliedTrackPreferencesRequestId != mediaRequestId) {
-                    currentTrackPreferences?.let { preferences ->
-                        player.restoreTrackPreferences(preferences)
-                    }
-                    if (externalSubtitle != null && currentTrackPreferences?.hasSubtitleChoice() != true) {
-                        player.selectExternalSubtitle()
-                    }
-                    appliedTrackPreferencesRequestId = mediaRequestId
-                }
-                tracksVersion += 1
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                playerStateVersion += 1
-                if (playbackState == Player.STATE_ENDED) {
-                    // The badge hides at the end. The approval still covers this file, so keep
-                    // the decoder name for the replay; system Play restarts the same session and
-                    // Media3 may reuse the decoder without a new initialization callback.
-                    if (decodingMode.approvedSessionFor(selectedUriString)) {
-                        softwareBadgeRestoreName = softwareVideoDecoderName
-                            ?: (decodingMode as? VideoDecodingMode.SoftwareApproved)?.decoderName
-                    }
-                    softwareVideoDecoderName = null
-                } else if (
-                    playbackState == Player.STATE_READY &&
-                    softwareVideoDecoderName == null &&
-                    decodingMode.approvedSessionFor(selectedUriString)
-                ) {
-                    // The approved session played again (or seeked back after ending) and the
-                    // decoder was reused, so restore the badge from the saved name.
-                    softwareVideoDecoderName = softwareBadgeRestoreName
-                }
-            }
-
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (!isPlaying) saveProgress(selectedUriString, selectedName)
-            }
-        }
-        player.addListener(listener)
-        onDispose {
-            player.removeListener(listener)
-            saveProgress(selectedUriString, selectedName)
-        }
-    }
-    DisposableEffect(player, mediaSession) {
-        onDispose {
-            mediaSession.release()
-            player.release()
-        }
-    }
 
     BackHandler {
-        if (selectedUriString != null) {
-            saveProgress(selectedUriString, selectedName)
-            player.pause()
-            resetVideoDecoding()
-            selectedUriString = null
-            selectedName = null
-            externalSubtitle = null
-            // A handoff message set while the player was showing is the only feedback a failed
-            // warm handoff gives, so it must survive the return to the library; Refresh and
-            // opening any video clear it.
-            libraryRefreshVersion += 1
+        when {
+            showSettings -> showSettings = false
+            controller.selectedUriString != null -> leavePlayer()
         }
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        if (selectedUriString == null) {
-            LibraryScreen(
+        when {
+            showSettings -> SettingsScreen(
+                miniPlayerEnabled = settings.miniPlayerEnabled,
+                backgroundPlaybackEnabled = settings.backgroundPlaybackEnabled,
+                onMiniPlayerEnabledChange = settings::updateMiniPlayerEnabled,
+                onBackgroundPlaybackEnabledChange = settings::updateBackgroundPlaybackEnabled,
+            )
+
+            controller.selectedUriString == null -> LibraryScreen(
                 videos = libraryVideos,
                 mostRecent = mostRecentProgress,
                 isLoading = isLibraryLoading,
@@ -754,46 +529,36 @@ private fun LightPlayerApp(
                     libraryRefreshVersion += 1
                 },
                 onOpenVideo = { openVideo.launch(ACCEPTED_VIDEO_MIME_TYPES) },
+                onOpenSettings = { showSettings = true },
                 onOpenFolder = ::selectLibraryFolder,
                 onOpenParentFolder = {
                     selectLibraryFolder(currentLibraryFolderPath.substringBeforeLast('/', missingDelimiterValue = ""))
                 },
                 onSelectVideo = { uriString, displayName -> selectVideo(uriString, displayName) },
             )
-        } else {
-            PlayerScreen(
-                player = player,
-                fileName = selectedName.orEmpty(),
-                playbackError = playbackError,
-                softwareDecodingActive = softwareVideoDecoderName != null,
-                softwarePlaybackOffer = softwarePlaybackOffer,
-                onPlayOnceWithSoftwareDecoding = ::playOnceWithSoftwareDecoding,
-                onDismissSoftwarePlayback = ::dismissSoftwarePlayback,
-                tracksVersion = tracksVersion,
+
+            else -> PlayerScreen(
+                player = controller.player,
+                fileName = controller.selectedName.orEmpty(),
+                playbackError = controller.playbackError,
+                softwareDecodingActive = controller.softwareDecodingActive,
+                softwarePlaybackOffer = controller.softwarePlaybackOffer,
+                onPlayOnceWithSoftwareDecoding = controller::playOnceWithSoftwareDecoding,
+                onDismissSoftwarePlayback = controller::dismissSoftwarePlayback,
+                tracksVersion = controller.tracksVersion,
                 onSystemBarsVisible = onSystemBarsVisible,
-                onOpenLibrary = {
-                    saveProgress(selectedUriString, selectedName)
-                    player.pause()
-                    resetVideoDecoding()
-                    selectedUriString = null
-                    selectedName = null
-                    externalSubtitle = null
-                    libraryRefreshVersion += 1
-                },
+                onOpenLibrary = ::leavePlayer,
                 playerOrientation = playerOrientation,
-                onRotateTo = { target -> playerOrientation = target },
-                resumeStartOverRequestId = resumeStartOverRequestId,
-                onStartOver = {
-                    player.seekTo(0L)
-                    player.play()
-                },
-                externalSubtitleName = externalSubtitle?.displayName,
+                onRotateTo = { target -> playerOrientationName = target.name },
+                resumeStartOverRequestId = controller.resumeStartOverRequestId,
+                onStartOver = controller::startOver,
+                externalSubtitleName = controller.externalSubtitleName,
                 hasSubtitleFolder = subtitleFolderUriString != null,
                 onPickExternalSubtitle = { pickExternalSubtitle.launch(ACCEPTED_SUBTITLE_MIME_TYPES) },
                 onChooseSubtitleFolder = { chooseSubtitleFolder.launch(null) },
                 onClearExternalSubtitle = {
-                    if (externalSubtitle != null) {
-                        updateTrackPreferences { preferences ->
+                    if (controller.externalSubtitleName != null) {
+                        controller.updateTrackPreferences { preferences ->
                             preferences.copy(
                                 subtitleTrackKey = null,
                                 subtitlesDisabled = false,
@@ -801,11 +566,11 @@ private fun LightPlayerApp(
                                 externalSubtitleName = null,
                             )
                         }
-                        reloadWithExternalSubtitle(null, player.currentPosition)
+                        controller.reloadWithExternalSubtitle(null, controller.player.currentPosition)
                     }
                 },
                 onTrackSelected = { trackType, trackKey ->
-                    updateTrackPreferences { preferences ->
+                    controller.updateTrackPreferences { preferences ->
                         when (trackType) {
                             C.TRACK_TYPE_AUDIO -> preferences.copy(audioTrackKey = trackKey)
                             C.TRACK_TYPE_TEXT -> preferences.copy(
@@ -817,111 +582,21 @@ private fun LightPlayerApp(
                     }
                 },
                 onSubtitlesDisabled = {
-                    updateTrackPreferences { preferences ->
+                    controller.updateTrackPreferences { preferences ->
                         preferences.copy(subtitleTrackKey = null, subtitlesDisabled = true)
                     }
                 },
+                isInPictureInPicture = isInPictureInPicture,
             )
         }
     }
-
 }
 
-/**
- * The player wired to the hardware-first [VideoDecoderSelector]. Its renderers factory turns on
- * Media3's decoder-initialization fallback for the video renderer alone, so a hardware attempt
- * tries the device's other hardware decoders before playback fails; audio renderers keep their
- * single-decoder behavior. Media3 marks the renderers factory and the seek parameters as an
- * unstable API surface, so the opt-in is accepted for this builder only.
- */
-@OptIn(markerClass = [UnstableApi::class])
-private fun buildExoPlayer(context: Context, decoderPolicy: VideoDecoderPolicy): ExoPlayer =
-    ExoPlayer.Builder(context)
-        .setRenderersFactory(
-            VideoDecoderFallbackRenderersFactory(context, VideoDecoderSelector(decoderPolicy)),
-        )
-        .build()
-        .apply {
-            setAudioAttributes(AudioAttributes.DEFAULT, true)
-            playWhenReady = true
-            setSeekParameters(SeekParameters.CLOSEST_SYNC)
-        }
-
-@OptIn(markerClass = [UnstableApi::class])
-private fun buildSessionPlayer(player: Player, sessionPlaybackBlocker: SessionPlaybackBlocker): ForwardingPlayer =
-    object : ForwardingPlayer(player) {
-        override fun play() {
-            if (sessionPlaybackBlocker.isBlocked) return
-            super.play()
-        }
-
-        override fun setPlayWhenReady(playWhenReady: Boolean) {
-            if (playWhenReady && sessionPlaybackBlocker.isBlocked) return
-            super.setPlayWhenReady(playWhenReady)
-        }
-
-        override fun seekTo(positionMs: Long) {
-            if (sessionPlaybackBlocker.isBlocked) return
-            super.seekTo(positionMs)
-        }
-
-        override fun prepare() {
-            if (sessionPlaybackBlocker.isBlocked) return
-            super.prepare()
-        }
-    }
-
-/**
- * Reports the video decoder Media3 picked so the **Software decoding** badge can tell a
- * hardware-decoded session from an approved software one. Media3 marks the analytics callback
- * type as an unstable API surface, so the opt-in is accepted for this listener only.
- */
-@OptIn(markerClass = [UnstableApi::class])
-private class SoftwareDecoderInitializedListener(
-    private val onDecoderName: (String?) -> Unit,
-) : AnalyticsListener {
-    override fun onVideoDecoderInitialized(
-        eventTime: AnalyticsListener.EventTime,
-        decoderName: String,
-        initializedTimestampMs: Long,
-        initializationDurationMs: Long,
-    ) {
-        onDecoderName(decoderName.takeIf { platformVideoDecoderRegistry.isSoftwareDecoderName(it) })
+private fun Context.persistReadPermission(uri: Uri) {
+    runCatching {
+        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 }
-
-private fun PlaybackProgress.isResumableFor(currentDurationMs: Long): Boolean =
-    currentDurationMs > 0L &&
-        abs(durationMs - currentDurationMs) <= RESUME_DURATION_TOLERANCE_MS &&
-        positionMs >= MINIMUM_RESUME_POSITION_MS &&
-        durationMs - positionMs >= RESUME_END_MARGIN_MS &&
-        currentDurationMs - positionMs >= RESUME_END_MARGIN_MS
-
-private fun Uri.mediaItemWithExternalSubtitle(
-    externalSubtitle: ExternalSubtitle?,
-    displayName: String?,
-): MediaItem {
-    val builder = MediaItem.Builder().setUri(this)
-    displayName?.takeIf { it.isNotBlank() }?.let { title ->
-        builder.setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
-    }
-    externalSubtitle?.let { subtitle ->
-        builder.setSubtitleConfigurations(
-            listOf(
-                MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.uriString))
-                    .setId("external-subtitle")
-                    .setMimeType(subtitle.displayName.subtitleMimeType())
-                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                    .build(),
-            ),
-        )
-    }
-    return builder.build()
-}
-
-private fun String.subtitleMimeType(): String =
-    SUBTITLE_MIME_TYPES[substringAfterLast('.', missingDelimiterValue = "").lowercase(Locale.ROOT)]
-        ?: "application/x-subrip"
 
 private fun Context.findMatchingSubtitle(
     subtitleFolderUriString: String?,
@@ -936,7 +611,7 @@ private fun Context.findMatchingSubtitle(
             ?.firstOrNull { file ->
                 val name = file.name ?: return@firstOrNull false
                 val extension = name.substringAfterLast('.', missingDelimiterValue = "").lowercase(Locale.ROOT)
-                extension in SUBTITLE_MIME_TYPES &&
+                extension in SUBTITLE_MIME_TYPES_LOOKUP &&
                     name.substringBeforeLast('.', missingDelimiterValue = name).equals(videoStem, ignoreCase = true)
             }
             ?.let { file ->
@@ -945,22 +620,7 @@ private fun Context.findMatchingSubtitle(
     }.getOrNull()
 }
 
-private fun Context.persistReadPermission(uri: Uri) {
-    runCatching {
-        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-}
-
-/**
- * Gate for the MediaSession's forwarding player. While blocked, system Play and Seek commands
- * must not restart playback, which would otherwise resume audio-only after a video decoding
- * failure while the in-app actions are disabled.
- */
-private class SessionPlaybackBlocker {
-    @Volatile
-    var isBlocked: Boolean = false
-}
-
+private val SUBTITLE_MIME_TYPES_LOOKUP = setOf("srt", "vtt", "ass", "ssa")
 
 private fun Context.hardwareVideoSupport(): String {
     val supportedMimeTypes = listOf(

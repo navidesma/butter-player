@@ -132,6 +132,7 @@ fun LibraryScreen(
     onOpenFolder: (String) -> Unit,
     onOpenParentFolder: () -> Unit,
     onSelectVideo: (uriString: String, displayName: String) -> Unit,
+    onOpenSettings: () -> Unit,
     message: String?,
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -203,6 +204,9 @@ fun LibraryScreen(
                 }
                 TextButton(onClick = onOpenVideo) {
                     Text("Open video")
+                }
+                TextButton(onClick = onOpenSettings) {
+                    Text("Settings")
                 }
             }
         }

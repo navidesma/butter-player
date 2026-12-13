@@ -255,6 +255,7 @@ internal fun PlayerScreen(
     onClearExternalSubtitle: () -> Unit,
     onTrackSelected: (trackType: Int, trackKey: String) -> Unit,
     onSubtitlesDisabled: () -> Unit,
+    isInPictureInPicture: Boolean,
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var isSpeedBoostActive by remember { mutableStateOf(false) }
@@ -503,8 +504,10 @@ internal fun PlayerScreen(
         onDispose {}
     }
 
-    DisposableEffect(composeView, isPlaying) {
-        composeView.keepScreenOn = isPlaying
+    DisposableEffect(composeView, isPlaying, isInPictureInPicture) {
+        // A kept-awake screen belongs to playback the user is actually watching in this window;
+        // the picture-in-picture window must not hold the whole display awake.
+        composeView.keepScreenOn = isPlaying && !isInPictureInPicture
         onDispose {
             composeView.keepScreenOn = false
         }
@@ -608,7 +611,9 @@ internal fun PlayerScreen(
                 it.setOnTouchListener(videoGestureListener)
             },
         )
-        if (controlsVisible) {
+        // The picture-in-picture window shows the video alone: Android draws its own controls
+        // there, so the app's overlay — controls, chips, sheets — stays out of the small window.
+        if (controlsVisible && !isInPictureInPicture) {
             PlayerControls(
                 isPlaying = isPlaying,
                 fileName = fileName,
@@ -663,7 +668,7 @@ internal fun PlayerScreen(
                 },
             )
         }
-        rotationSuggestion?.let { suggestion ->
+        rotationSuggestion?.takeIf { !isInPictureInPicture }?.let { suggestion ->
             RotationSuggestionChip(
                 target = suggestion,
                 onClick = { rotateTo(suggestion) },
@@ -674,7 +679,7 @@ internal fun PlayerScreen(
                     .zIndex(3f),
             )
         }
-        if (isSpeedBoostActive) {
+        if (isSpeedBoostActive && !isInPictureInPicture) {
             Text(
                 text = "2×",
                 modifier = Modifier
@@ -687,7 +692,7 @@ internal fun PlayerScreen(
                 style = MaterialTheme.typography.headlineSmall,
             )
         }
-        if (isSwipeSeeking) {
+        if (isSwipeSeeking && !isInPictureInPicture) {
             Text(
                 text = "${formatTime(swipeSeekPositionMs)} / ${formatTime(durationMs)}",
                 modifier = Modifier
@@ -700,7 +705,7 @@ internal fun PlayerScreen(
                 style = MaterialTheme.typography.headlineSmall,
             )
         }
-        doubleTapFeedback?.let { feedback ->
+        doubleTapFeedback?.takeIf { !isInPictureInPicture }?.let { feedback ->
             Text(
                 text = doubleTapFeedbackLabel(feedback.amountMs, feedback.targetMs),
                 modifier = Modifier
@@ -713,7 +718,7 @@ internal fun PlayerScreen(
                 style = MaterialTheme.typography.headlineSmall,
             )
         }
-        gestureAdjustment?.let { adjustment ->
+        gestureAdjustment?.takeIf { !isInPictureInPicture }?.let { adjustment ->
             Text(
                 text = "${adjustment.label} ${adjustment.percentage}%",
                 modifier = Modifier
@@ -728,7 +733,7 @@ internal fun PlayerScreen(
         }
     }
 
-    if (isTrackSheetVisible) {
+    if (isTrackSheetVisible && !isInPictureInPicture) {
         TrackSelectionSheet(
             player = player,
             tracksVersion = tracksVersion,
