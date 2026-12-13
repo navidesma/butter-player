@@ -132,6 +132,7 @@ fun LibraryScreen(
     onOpenFolder: (String) -> Unit,
     onOpenParentFolder: () -> Unit,
     onSelectVideo: (uriString: String, displayName: String) -> Unit,
+    message: String?,
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedSortName by rememberSaveable { mutableStateOf(LibrarySort.NEWEST.name) }
@@ -222,6 +223,15 @@ fun LibraryScreen(
                 } else {
                     null
                 },
+            )
+        }
+
+        if (message != null) {
+            Text(
+                message,
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
             )
         }
 

@@ -9,7 +9,6 @@ import android.net.Uri
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.os.Build
-import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -116,6 +115,26 @@ private fun Context.withInterfaceLocale(): Context {
 
 class MainActivity : ComponentActivity() {
     private lateinit var systemBarsController: WindowInsetsControllerCompat
+    /**
+     * The video another app asked this activity to open, or [VideoShareTarget.Ignore] when the
+     * launch was the normal launcher entry. [pendingShareToken] ticks once per handoff and the
+     * consumer keys on that token, so every handoff is processed exactly once — including a
+     * repeated handoff of the same URI, which state alone could not distinguish from one
+     * already in flight.
+     *
+     * The activity runs as a single task exactly so this stays a single instance: a second
+     * `ACTION_VIEW` routes to `onNewIntent` here instead of stacking a second activity with
+     * its own player and MediaSession on top.
+     */
+    private val pendingShareTarget = mutableStateOf<VideoShareTarget>(VideoShareTarget.Ignore)
+    private val pendingShareToken = mutableIntStateOf(0)
+
+    private fun deliverVideoIntent(intent: Intent) {
+        val target = intent.videoShareTarget()
+        if (target is VideoShareTarget.Ignore) return
+        pendingShareTarget.value = target
+        pendingShareToken.intValue += 1
+    }
 
     /**
      * The whole activity — the Compose tree and every View it inflates, including the Media3
@@ -135,6 +154,12 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
+        // A cold start through a View intent carries the video to open; the launcher intent
+        // resolves to Ignore and opens the library as before. Deliver only on a fresh launch:
+        // a View intent stays this activity's launch intent, so a later recreation (a config
+        // change the manifest does not handle, or a task revival) would otherwise re-deliver
+        // it and reopen a video the user may have already left or be playing.
+        if (savedInstanceState == null) deliverVideoIntent(intent)
         setContent {
             LightPlayerTheme {
                 // The view hierarchy's direction would already resolve left-to-right through
@@ -142,10 +167,26 @@ class MainActivity : ComponentActivity() {
                 // library, the player overlay, and the tracks sheet stay left-to-right whatever
                 // the device locale. User content inside a `Text` keeps its own bidi shaping.
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    LightPlayerApp(onSystemBarsVisible = ::setSystemBarsVisible)
+                    LightPlayerApp(
+                        onSystemBarsVisible = ::setSystemBarsVisible,
+                        pendingShareTarget = pendingShareTarget.value,
+                        pendingShareToken = pendingShareToken.intValue,
+                    )
                 }
             }
         }
+    }
+
+    /**
+     * A warm `View` intent arrives while this activity already runs: the shared video replaces
+     * the current selection through the same pipeline the library and picker use, and the
+     * current video's progress is saved on the way out. The fresh-launch guard in [onCreate]
+     * keeps a later recreation from re-delivering this intent through the launch path.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        deliverVideoIntent(intent)
     }
 
     private fun setSystemBarsVisible(visible: Boolean) {
@@ -200,7 +241,11 @@ private fun TrackPreferences.hasSubtitleChoice(): Boolean =
     subtitlesDisabled || subtitleTrackKey != null
 
 @Composable
-private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
+private fun LightPlayerApp(
+    onSystemBarsVisible: (Boolean) -> Unit,
+    pendingShareTarget: VideoShareTarget,
+    pendingShareToken: Int,
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val progressRepository = remember(context.applicationContext) {
@@ -245,6 +290,18 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
     var resumeCheckedRequestId by remember { mutableIntStateOf(-1) }
     var resumeStartOverRequestId by remember { mutableIntStateOf(0) }
     var appliedTrackPreferencesRequestId by remember { mutableIntStateOf(-1) }
+    /**
+     * A concise message shown in the library when a video another app handed over could not be
+     * opened. It clears on a refresh and as soon as any video opens; a message set while the
+     * player was showing stays put so the user sees it when they return to the library — it
+     * is the only feedback a failed warm handoff gives.
+     */
+    var libraryMessage by remember { mutableStateOf<String?>(null) }
+    /**
+     * Guards the provider check of a handed-over video so a newer handoff always wins, even if
+     * its check resolves after an older one.
+     */
+    var shareResolutionId by remember { mutableIntStateOf(0) }
     var hasVideoAccess by remember {
         mutableStateOf(context.checkSelfPermission(videoLibraryPermission()) == PackageManager.PERMISSION_GRANTED)
     }
@@ -425,6 +482,7 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         videoSelectionRequestId = requestId
         resetVideoDecoding()
         playbackError = null
+        libraryMessage = null
         selectedUriString = uriString
         selectedName = displayName
         externalSubtitle = null
@@ -495,6 +553,31 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
         }
     }
 
+    /**
+     * Opens the video another app handed over. The token ticks once per handoff and is the only
+     * key, so the effect body never invalidates its own key, a repeated handoff of the same URI
+     * is processed again, and the provider check — which switches threads — is never cancelled
+     * mid-flight by the handoff state itself.
+     */
+    LaunchedEffect(pendingShareToken) {
+        when (val target = pendingShareTarget) {
+            VideoShareTarget.Ignore -> Unit
+
+            is VideoShareTarget.Unsupported -> libraryMessage = target.message
+
+            is VideoShareTarget.Open -> {
+                val requestId = shareResolutionId + 1
+                shareResolutionId = requestId
+                val outcome = context.checkSharedVideo(target.uriString)
+                // A newer handoff that started while this one was being checked must win.
+                if (requestId != shareResolutionId) return@LaunchedEffect
+                when (outcome) {
+                    is SharedVideoCheck.Available -> selectVideo(outcome.uriString, outcome.displayName)
+                    is SharedVideoCheck.Unavailable -> libraryMessage = outcome.message
+                }
+            }
+        }
+    }
     LaunchedEffect(mediaRequestId) {
         selectedUriString?.let { uriString ->
             playbackError = null
@@ -649,6 +732,9 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
             selectedUriString = null
             selectedName = null
             externalSubtitle = null
+            // A handoff message set while the player was showing is the only feedback a failed
+            // warm handoff gives, so it must survive the return to the library; Refresh and
+            // opening any video clear it.
             libraryRefreshVersion += 1
         }
     }
@@ -661,8 +747,12 @@ private fun LightPlayerApp(onSystemBarsVisible: (Boolean) -> Unit) {
                 isLoading = isLibraryLoading,
                 hasVideoAccess = hasVideoAccess,
                 currentFolderPath = currentLibraryFolderPath,
+                message = libraryMessage,
                 onRequestVideoAccess = { requestVideoAccess.launch(videoLibraryPermission()) },
-                onRefresh = { libraryRefreshVersion += 1 },
+                onRefresh = {
+                    libraryMessage = null
+                    libraryRefreshVersion += 1
+                },
                 onOpenVideo = { openVideo.launch(ACCEPTED_VIDEO_MIME_TYPES) },
                 onOpenFolder = ::selectLibraryFolder,
                 onOpenParentFolder = {
@@ -871,10 +961,6 @@ private class SessionPlaybackBlocker {
     var isBlocked: Boolean = false
 }
 
-private fun Context.displayName(uri: Uri): String? =
-    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) cursor.getString(0) else null
-    }
 
 private fun Context.hardwareVideoSupport(): String {
     val supportedMimeTypes = listOf(

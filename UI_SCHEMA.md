@@ -20,6 +20,7 @@ This document covers the Android library, player interaction model, and local re
 - The empty state has one primary action: **Open video**.
 - It reports whether the device exposes hardware H.264 and H.265 decoders, but does not promise support for every profile or container combination.
 - The Android system document picker is the entry point for local media files.
+- Another app may hand over a local video through Android's `ACTION_VIEW` (Open with). A handoff opens the video through the same selection pipeline; a handoff that is not local, is not video, or cannot be read leaves the user in the library with one concise message under the header, which clears on Refresh and on opening any video. A handoff that fails while a video is playing leaves the playback untouched and shows its message when the user returns to the library. A cold handoff is delivered only on a fresh launch, so an activity recreation never reopens a video the user has left.
 
 ## Active player
 

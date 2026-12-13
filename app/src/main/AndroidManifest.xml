@@ -17,10 +17,30 @@
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:exported="true"
+            android:launchMode="singleTask"
             android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!--
+              Open With / file association: another app hands a local video to the player. The
+              filter is deliberately narrow so unrelated files never resolve here — only local
+              content and file URIs, and only video MIME types plus the Matroska container
+              types some providers use instead of video/*. `application/octet-stream` is
+              intentionally absent: declaring it would offer the player for untyped binaries.
+              `BROWSABLE` is intentionally absent too: no browser handoff is intended, and the
+              filter carries no web scheme.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="application/x-matroska" />
             </intent-filter>
             <!--
               For apps targeting API 36 Android ignores orientation restrictions on displays whose
