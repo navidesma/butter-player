@@ -12,6 +12,21 @@ val releaseSigningProperties = Properties().also { properties ->
     rootProject.file("release-signing.properties").inputStream().use(properties::load)
 }
 
+// Machine-local update-fixture configuration, never committed: `local.properties` may define the
+// release feed the updater checks (`lightplayerUpdateApiUrl`, the GitHub `…/releases/latest`
+// URL or a local fixture server) and the human page its manual fallback opens
+// (`lightplayerUpdateReleasesUrl`). Both stay empty in every committed build, which is what
+// leaves the updater honestly "unavailable" until the public repository is rolled out.
+val updateSourceProperties = Properties().also { properties ->
+    rootProject.file("local.properties").takeIf(File::exists)?.inputStream()?.use(properties::load)
+}
+
+private fun updateSourceUrl(property: String): String =
+    updateSourceProperties.getProperty(property).orEmpty().trim().replace("\\", "/").replace("\"", "")
+
+val updateApiUrl = updateSourceUrl("lightplayerUpdateApiUrl")
+val updateReleasesPageUrl = updateSourceUrl("lightplayerUpdateReleasesUrl")
+
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
@@ -30,12 +45,18 @@ android {
         applicationId = "ir.navid.lightplayer"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.0.0"
+        // The committed identity is version 1 / 0.0.0. A build may override both through Gradle
+        // properties (`-PlightplayerVersionCode=2 -PlightplayerVersionName=0.0.1`) to produce the
+        // signed update fixtures the updater's validation installs; the defaults never change.
+        versionCode = (project.findProperty("lightplayerVersionCode") as? String ?: "1").toIntOrNull() ?: 1
+        versionName = (project.findProperty("lightplayerVersionName") as? String) ?: "0.0.0"
+        buildConfigField("String", "UPDATE_API_URL", "\"$updateApiUrl\"")
+        buildConfigField("String", "UPDATE_RELEASES_PAGE_URL", "\"$updateReleasesPageUrl\"")
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {

@@ -11,6 +11,18 @@
     -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!--
+      The updater's release feed and its APK download: the app never needed the network before,
+      so this is the one permission the updater adds. The library, playback, and every other
+      feature stay local.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+      The updater's own installs: declaring it is what makes the system's
+      install-unknown-apps consent available to this app, so the package installer can ask for
+      the user's install permission and confirmation for a downloaded update.
+    -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!--
       Keeps playback going in Android's picture-in-picture window when the user leaves during a

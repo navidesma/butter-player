@@ -6,6 +6,7 @@ import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.PackageInstaller
 import android.content.res.Configuration
 import android.media.MediaCodecList
 import android.net.Uri
@@ -147,7 +148,15 @@ class MainActivity : ComponentActivity() {
         // a View intent stays this activity's launch intent, so a later recreation (a config
         // change the manifest does not handle, or a task revival) would otherwise re-deliver
         // it and reopen a video the user may have already left or be playing.
-        if (savedInstanceState == null) deliverVideoIntent(intent)
+        if (savedInstanceState == null) {
+            deliverVideoIntent(intent)
+        }
+        // The installer's status can also arrive through a fresh launch: installing the app's
+        // own update kills this process, and the installer's pending intent then relaunches the
+        // activity — with a saved instance state, because the activity was stopped when the
+        // confirmation opened — so the video guard above would drop it. It is consumed without
+        // that guard, and stripped there so a later revival cannot replay a stale outcome.
+        consumeInstallStatus(intent)
         setContent {
             LightPlayerTheme {
                 // The view hierarchy's direction would already resolve left-to-right through
@@ -171,11 +180,32 @@ class MainActivity : ComponentActivity() {
      * the current selection through the same pipeline the library and picker use, and the
      * current video's progress is saved on the way out. The fresh-launch guard in [onCreate]
      * keeps a later recreation from re-delivering this intent through the launch path.
+     *
+     * The package installer's status arrives on the same activity through its pending intent,
+     * so it is routed to the update controller first and never mistaken for a video handoff —
+     * and stripped there, so a later recreation cannot replay it through [onCreate] either.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (consumeInstallStatus(intent)) return
         setIntent(intent)
         deliverVideoIntent(intent)
+    }
+
+    /**
+     * Routes an intent carrying a package-installer status to the update controller and removes
+     * the status extras from the activity's launch intent. Returns whether the intent was an
+     * installer status, so the caller knows not to treat it as anything else.
+     */
+    private fun consumeInstallStatus(intent: Intent): Boolean {
+        if (!intent.hasExtra(PackageInstaller.EXTRA_STATUS)) return false
+        AppUpdateController.get(this).handleInstallStatus(intent)
+        setIntent(Intent(intent).apply {
+            removeExtra(PackageInstaller.EXTRA_STATUS)
+            removeExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+            removeExtra(Intent.EXTRA_INTENT)
+        })
+        return true
     }
 
     /**
@@ -315,6 +345,13 @@ private fun LightPlayerApp(
     val settings = remember(context.applicationContext) {
         PlaybackSettings(context.applicationContext)
     }
+    /**
+     * The process's single update controller, so a configuration change or the installer's
+     * permission round trip reattaches to the same check, download, and verified file.
+     */
+    val updateController = remember(context.applicationContext) {
+        AppUpdateController.get(context.applicationContext)
+    }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var subtitleFolderUriString by remember {
         mutableStateOf(subtitlePreferences.getString(SUBTITLE_FOLDER_URI_KEY, null))
@@ -371,6 +408,9 @@ private fun LightPlayerApp(
             val activityIsRecreating = activity?.isChangingConfigurations == true
             if (!controller.heldForBackgroundPlayback && !activityIsRecreating) {
                 controller.release()
+                // An in-flight update download belongs to this activity's lifetime; the user
+                // prompts it again from the settings when they come back.
+                updateController.cancelDownload()
             }
         }
     }
@@ -388,7 +428,10 @@ private fun LightPlayerApp(
                 Lifecycle.Event.ON_STOP -> controller.handleForegroundLoss(
                     inPictureInPicture = activity?.isInPictureInPictureMode == true,
                 )
-                Lifecycle.Event.ON_START -> controller.handleActivityStarted()
+                Lifecycle.Event.ON_START -> {
+                    controller.handleActivityStarted()
+                    updateController.handleActivityStarted()
+                }
                 else -> Unit
             }
         }
@@ -533,6 +576,13 @@ private fun LightPlayerApp(
                 backgroundPlaybackEnabled = settings.backgroundPlaybackEnabled,
                 onMiniPlayerEnabledChange = settings::updateMiniPlayerEnabled,
                 onBackgroundPlaybackEnabledChange = settings::updateBackgroundPlaybackEnabled,
+                updateState = updateController.state,
+                canOpenReleasesPage = updateController.canOpenReleasesPage,
+                onCheckForUpdates = updateController::checkForUpdates,
+                onDownloadUpdate = updateController::downloadUpdate,
+                onCancelDownload = updateController::cancelDownload,
+                onInstallUpdate = updateController::installUpdate,
+                onOpenReleasesPage = updateController::openReleasesPage,
             )
 
             controller.selectedUriString == null -> LibraryScreen(

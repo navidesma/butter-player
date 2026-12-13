@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+      Debug-only: the dev variant may talk to the local update-fixture server that emulates a
+      GitHub Releases feed over plain HTTP, so this debug overlay points the network security
+      configuration at it. Release builds keep cleartext disabled as the platform default.
+    -->
+    <application android:networkSecurityConfig="@xml/network_security_config" />
+</manifest>
