@@ -285,13 +285,32 @@ private fun LightPlayerApp(
     val scope = rememberCoroutineScope()
     val activity = context.findActivity()
     /**
+     * Bumped once for each controller release this composition survives, so the remember below
+     * re-runs and re-attaches to a live controller instead of staying bound to a released one.
+     */
+    var controllerReleaseGeneration by remember { mutableIntStateOf(0) }
+    /**
      * The process's single playback owner. Remembered so a recreated composition reattaches to
      * the same player — position, track selection, and the software-decoding approval the
      * controller holds never reload — and released here only when the playback service is not
      * holding playback past the activity's lifetime.
+     *
+     * One release can arrive while this composition still lives: the notification's Stop runs
+     * while the activity is stopped, not destroyed, so the composition survives it still
+     * attached to the released controller — a frozen player screen, since every call on a
+     * released player is a silent no-op. The controller's release flag is observable for
+     * exactly that case: it bumps the key below, the composition acquires a fresh controller,
+     * and the library takes over from the screen that can no longer play.
      */
-    val controller = remember(context.applicationContext) {
+    val controller = remember(context.applicationContext, controllerReleaseGeneration) {
         PlaybackController.get(context.applicationContext)
+    }
+    LaunchedEffect(controller, controller.isReleased, controller.isActivityStarted) {
+        // Only when the app's window is visible: re-attaching while it is not would build a
+        // player and a media session for nobody, and Stop's promise is that the session and
+        // the service are gone. A release the app never returns from leaves the released
+        // controller to the composition's own disposal instead.
+        if (controller.isReleased && controller.isActivityStarted) controllerReleaseGeneration += 1
     }
     val settings = remember(context.applicationContext) {
         PlaybackSettings(context.applicationContext)

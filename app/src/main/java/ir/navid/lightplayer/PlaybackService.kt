@@ -48,6 +48,14 @@ internal class PlaybackService : Service() {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             refreshNotification()
         }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            // The play/pause action's title must follow the player, and a state transition alone
+            // can carry it — the service may attach this listener in the middle of the audio
+            // handoff, after an isPlaying change it will never see again, and a notification built
+            // in that gap would keep a stale title until the next change.
+            refreshNotification()
+        }
     }
 
     override fun onCreate() {

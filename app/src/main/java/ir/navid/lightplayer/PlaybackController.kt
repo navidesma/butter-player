@@ -180,10 +180,24 @@ internal class PlaybackController private constructor(private val appContext: Co
 
     /** True while the video track is disabled because only the audio is being played. */
     private var audioOnlyBackgroundMode: Boolean = false
+    /**
+     * True once the audio handed to the background reached the end of its file: nothing is playing
+     * and nothing is about to, so the playback service has nothing to hold the process for. A
+     * later replay — a media button, a notification still showing Play — clears it again.
+     */
+    private var backgroundAudioEnded: Boolean = false
     private var playbackServiceRunning: Boolean = false
-    /** True after [release]: teardown can reach the controller twice — the playback service's own
-     * stop and the composition's disposal — and must not double-release the session. */
-    private var isReleased: Boolean = false
+    /**
+     * True after [release]: teardown can reach the controller twice — the playback service's own
+     * stop and the composition's disposal — and must not double-release the session. Observable
+     * because a release can outrun the composition that owns it: the notification's Stop runs
+     * while the activity hosting that composition is stopped, not destroyed, so the surviving
+     * composition must see the release and re-attach to a fresh controller instead of driving
+     * one whose player and session are gone — every call on a released ExoPlayer is a silent
+     * no-op, which would otherwise leave a black screen no later selection can revive.
+     */
+    var isReleased by mutableStateOf(false)
+        private set
 
     /**
      * Whether the activity should enter picture-in-picture on the user leaving it: the feature is
@@ -232,6 +246,7 @@ internal class PlaybackController private constructor(private val appContext: Co
     fun handleActivityStarted() {
         isActivityStarted = true
         heldForBackgroundPlayback = false
+        backgroundAudioEnded = false
         // The app's own window holds the process again, so the playback service — and the media
         // notification it posts — has nothing to keep alive. Stopping it here is what keeps a
         // returned-to app from leaving a foreground service and a notification up while the user
@@ -328,6 +343,7 @@ internal class PlaybackController private constructor(private val appContext: Co
         player.pause()
         resetVideoDecoding()
         exitBackgroundAudioOnly()
+        backgroundAudioEnded = false
         selectedUriString = null
         selectedName = null
         externalSubtitle = null
@@ -423,6 +439,7 @@ internal class PlaybackController private constructor(private val appContext: Co
         if (isReleased) return
         isReleased = true
         audioOnlyBackgroundMode = false
+        backgroundAudioEnded = false
         heldForBackgroundPlayback = false
         stopPlaybackService()
         mediaSession.release()
@@ -501,6 +518,7 @@ internal class PlaybackController private constructor(private val appContext: Co
     private fun enterBackgroundAudioOnly() {
         if (audioOnlyBackgroundMode) return
         audioOnlyBackgroundMode = true
+        backgroundAudioEnded = false
         heldForBackgroundPlayback = true
         currentTrackSelectionParameters = player.trackSelectionParameters
         // Disabling the video track disables its renderer, which releases the video decoder while
@@ -531,7 +549,8 @@ internal class PlaybackController private constructor(private val appContext: Co
         backgroundPlaybackEnabled &&
             selectedUriString != null &&
             (!isActivityStarted || isInPictureInPicture) &&
-            (player.isPlaying || audioOnlyBackgroundMode)
+            (player.isPlaying || audioOnlyBackgroundMode) &&
+            !backgroundAudioEnded
 
     private fun refreshPlaybackService() {
         if (playbackServiceRequired() == playbackServiceRunning) return
@@ -672,6 +691,15 @@ internal class PlaybackController private constructor(private val appContext: Co
         override fun onPlaybackStateChanged(playbackState: Int) {
             videoEnded = playbackState == Player.STATE_ENDED
             if (playbackState == Player.STATE_ENDED) {
+                if (audioOnlyBackgroundMode && !isActivityStarted && !isInPictureInPicture) {
+                    // A clip that finished while only its audio was being played has nothing left
+                    // to hold the foreground service for, so the service and its notification go
+                    // now instead of staying up for finished content until the user returns. The
+                    // mini player has its own end path: moving the task to back is what leads the
+                    // service to the same decision through onTaskRemoved.
+                    backgroundAudioEnded = true
+                    refreshPlaybackService()
+                }
                 // The badge hides at the end. The approval still covers this file, so keep
                 // the decoder name for the replay; system Play restarts the same session and
                 // Media3 may reuse the decoder without a new initialization callback.
@@ -693,7 +721,17 @@ internal class PlaybackController private constructor(private val appContext: Co
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (!isPlaying) saveProgress()
+            if (isPlaying) {
+                // A replay of a session whose background audio ended (a media button, system Play)
+                // retires the retirement flag before anything re-evaluates the service.
+                backgroundAudioEnded = false
+            } else {
+                saveProgress()
+            }
+            // Media-button or system-Play replays restart audio while the app is not in the
+            // foreground, and that audio needs the service back — a start the active session
+            // permits. In the foreground this is always a no-op.
+            refreshPlaybackService()
         }
     }
 
