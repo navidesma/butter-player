@@ -16,7 +16,10 @@ val releaseSigningProperties = Properties().also { properties ->
 // release feed the updater checks (`lightplayerUpdateApiUrl`, the GitHub `…/releases/latest`
 // URL or a local fixture server) and the human page its manual fallback opens
 // (`lightplayerUpdateReleasesUrl`). Both stay empty in every committed build, which is what
-// leaves the updater honestly "unavailable" until the public repository is rolled out.
+// leaves the updater honestly "unavailable" until the public repository is rolled out. They
+// feed only the default config — the `release` build type overrides both fields with empty
+// strings, so a fixture left configured on this machine can never be baked into a signed
+// release APK.
 val updateSourceProperties = Properties().also { properties ->
     rootProject.file("local.properties").takeIf(File::exists)?.inputStream()?.use(properties::load)
 }
@@ -84,6 +87,14 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")
+            // A build-type BuildConfig field overrides the default-config one, so whatever
+            // machine-local fixture `local.properties` defines for the dev build, a signed
+            // release ships an empty feed: its updater states "Updates are unavailable for
+            // this build." instead of pointing at a fixture server that exists only on this
+            // machine. Pointing a release at the public repository is an explicit, reviewed
+            // change to this empty pair, made when that repository is rolled out.
+            buildConfigField("String", "UPDATE_API_URL", "\"\"")
+            buildConfigField("String", "UPDATE_RELEASES_PAGE_URL", "\"\"")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
