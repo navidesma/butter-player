@@ -99,6 +99,12 @@ internal class AppUpdateController private constructor(private val appContext: C
 
     private var currentRelease: LatestRelease? = null
     private var downloadJob: Job? = null
+    /**
+     * The connection the running download reads from, so [cancelDownload] can close it and
+     * unblock a stalled read instead of waiting for the read timeout.
+     */
+    @Volatile
+    private var downloadConnection: HttpURLConnection? = null
 
     private val installedPackageInfo: PackageInfo by lazy {
         packageInfoWithFlags(appContext.packageName, PackageManager.GET_SIGNATURES)
@@ -163,6 +169,12 @@ internal class AppUpdateController private constructor(private val appContext: C
         val asset = release.apkAsset ?: return
         downloadJob?.cancel()
         downloadJob = scope.launch {
+            // The Download button stays enabled until the first progress report, and a second
+            // tap in that window would start a second download into the same partial file —
+            // the first job's cleanup would then delete the second's. The indeterminate
+            // Downloading state is set here, on the tap itself, so the control becomes Cancel
+            // immediately and cannot be re-entered while a job is in flight.
+            state = UpdateState.Downloading(releaseVersionName(release.tagName), progressPercent = null)
             try {
                 val failure = withContext(Dispatchers.IO) { downloadAndVerify(release, asset) }
                 state = if (failure != null) {
@@ -179,13 +191,27 @@ internal class AppUpdateController private constructor(private val appContext: C
                 // A failed transfer — unreachable host, a dropped connection, an error status —
                 // leaves no usable file behind: the partial download is removed by the finally
                 // below, and the manual fallback sits next to the message.
-                state = UpdateState.Failed("Could not download the update.")
+                //
+                // Closing the connection on cancel surfaces as a stream IOException rather than
+                // a cancellation, so a job that is no longer running is the user's own cancel:
+                // the user goes back to the release, not to a failure that never happened.
+                state = if (downloadJob?.isActive != true) {
+                    availableState()
+                } else {
+                    UpdateState.Failed("Could not download the update.")
+                }
             }
         }
     }
 
     fun cancelDownload() {
-        downloadJob?.cancel()
+        val job = downloadJob ?: return
+        job.cancel()
+        // Cancelling the coroutine cannot interrupt a blocked socket read, so the connection is
+        // dropped too: without it, a cancel on a stalled server keeps waiting on the read
+        // timeout, and one on a fast server keeps transferring the whole file before the
+        // cancellation is ever observed.
+        runCatching { downloadConnection?.disconnect() }
     }
 
     /**
@@ -447,6 +473,7 @@ internal class AppUpdateController private constructor(private val appContext: C
 
     private fun downloadFile(url: String, target: File, onProgress: (Int?) -> Unit) {
         val connection = openConnection(url)
+        downloadConnection = connection
         try {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {
                 throw IOException("Download failed with HTTP ${connection.responseCode}")
@@ -458,6 +485,7 @@ internal class AppUpdateController private constructor(private val appContext: C
                 }
             }
         } finally {
+            downloadConnection = null
             connection.disconnect()
         }
     }
