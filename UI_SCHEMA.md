@@ -4,7 +4,7 @@ This document covers the Android library, player interaction model, local resume
 
 ## Library
 
-- The app uses deep teal surfaces and a lighter teal (`#3CC0A9`) for primary controls. The playback settings expose each switch and its label as one actionable row.
+- Library and Settings use a near-black teal background (`#0B1413`). Raised surfaces use muted teal, including the Tracks sheet (`#1C302D`), and primary controls use `#3CC0A9`. The playback settings expose each switch and its label as one actionable row.
 - The application opens to **Library**. It requests Android's scoped video-media access only when the user chooses to browse the device.
 - With access, it reads `MediaStore` videos into their real relative-path hierarchy. A folder appears only when it or a descendant contains a video; opening it shows only its direct child folders and direct videos, never a flattened all-media list. Each video row shows a lazy-loaded 16:9 preview from 30% through the video, filename, duration, and watched percentage/progress bar when local progress exists. A neutral thumbnail placeholder remains when Android cannot decode a preview frame.
 - The last opened folder is restored after relaunch. A one-line breadcrumb row under the header names the library root and every ancestor of the current folder, each a direct tappable step - so a deep folder opens any ancestor in one tap, not one step at a time - and the current folder is the final, non-interactive crumb. The row scrolls horizontally and follows the path to its end, so the folder the user stands on stays in view. The header keeps its title and actions on one row while the window is at least 560 dp wide and stacks the actions under the title on anything narrower; the wide row's actions wrap within the row when a large accessibility font scale makes them wider than the window, so every header control stays reachable.
@@ -13,7 +13,7 @@ This document covers the Android library, player interaction model, local resume
 - **Sort** uses one menu with **Newest** (default), **Name**, and **Duration** choices for the direct videos in the current folder. It is hidden when that folder has no direct videos.
 - The latest watched item is marked **Last played** inside its own folder; document-picker selections remain retained through their persisted URI grant but are not placed into the folder hierarchy.
 - **Open video** always opens the Android document picker and remains available when access is denied or no media is found.
-- **Refresh** reloads the scoped media list and local progress, so videos copied to the device while the app is open appear immediately.
+- **Refresh**, **Open video**, and **Settings** pair outline icons with their labels. Folder rows use a folder icon, and the search field uses a magnifier. **Refresh** reloads the scoped media list and local progress, so videos copied to the device while the app is open appear immediately.
 - Selecting a video opens the existing player through a short 180 ms crossfade handoff that only the library layer carries: the player composes and starts decoding the moment the user asks, without waiting for the fade, and the library fades back in over the player's last frame on the close. The handoff follows the system's animator duration scale, so the developer option slows it along with every other animator and switches it off at 0, where it becomes an instant cut. The labelled **Library** control (a back-arrow icon plus its label, exposed to accessibility as **Back to library**) and Android Back return to the current folder after saving the current position, and the library's search query, sort choice, and list scroll are restored exactly as they were — including a scroll position whose rows no longer exist, which the list clamps to the rows that do.
 
 ## Entry state
@@ -68,7 +68,7 @@ This document covers the Android library, player interaction model, local resume
 
 ## Tracks
 
-- **Tracks** opens one bottom sheet with audio and subtitle choices.
+- **Tracks** opens one bottom sheet with audio and subtitle choices. **Rotate** and **Tracks** pair outline icons with their labels and wrap onto separate lines when the available width or text size requires it.
 - One audio track can be active. Subtitle tracks can be selected or disabled.
 - The selected audio track and subtitle choice are restored per video URI. This includes **No subtitles** and a manually picked external subtitle whose persisted Android URI remains available; if a remembered embedded track no longer exists, playback uses the media default instead.
 - Track labels prefer nonblank embedded labels, then language, then a short numbered fallback.

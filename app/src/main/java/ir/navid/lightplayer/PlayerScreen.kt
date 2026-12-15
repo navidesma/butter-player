@@ -16,6 +16,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1042,6 +1044,7 @@ private fun AudioManager.volumePercentage(): Int {
     return (getStreamVolume(AudioManager.STREAM_MUSIC) * 100f / maximumVolume).roundToInt()
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlayerControls(
     isPlaying: Boolean,
@@ -1190,14 +1193,16 @@ private fun PlayerControls(
                     Text(formatTime(durationMs), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium)
                 }
             }
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 FilledTonalButton(
                     onClick = { onRotateTo(playerOrientation.toggled()) },
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 ) {
+                    ButtonLeadingIcon(R.drawable.ic_rotate)
                     Text(
                         stringResource(
                             if (playerOrientation == PlayerOrientation.PORTRAIT) R.string.rotate_to_landscape
@@ -1208,8 +1213,9 @@ private fun PlayerControls(
                 }
                 FilledTonalButton(
                     onClick = onShowTracks,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 ) {
+                    ButtonLeadingIcon(R.drawable.ic_tracks)
                     Text("Tracks", style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -1336,7 +1342,10 @@ private fun TrackSelectionSheet(
     val audioOptions = remember(tracksVersion) { player.trackOptions(C.TRACK_TYPE_AUDIO) }
     val subtitleOptions = remember(tracksVersion) { player.trackOptions(C.TRACK_TYPE_TEXT) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

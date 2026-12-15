@@ -39,6 +39,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -57,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -223,6 +225,9 @@ fun LibraryScreen(
                 onValueChange = { searchQuery = it },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 label = { Text("Search videos") },
+                leadingIcon = {
+                    Icon(painterResource(R.drawable.ic_search), contentDescription = null)
+                },
                 singleLine = true,
                 trailingIcon = if (searchQuery.isNotEmpty()) {
                     {
@@ -303,9 +308,18 @@ private fun LibraryHeader(
                 onSortSelected = onSortSelected,
             )
         }
-        TextButton(onClick = onRefresh) { Text("Refresh") }
-        TextButton(onClick = onOpenVideo) { Text("Open video") }
-        TextButton(onClick = onOpenSettings) { Text("Settings") }
+        TextButton(onClick = onRefresh) {
+            ButtonLeadingIcon(R.drawable.ic_refresh)
+            Text("Refresh")
+        }
+        TextButton(onClick = onOpenVideo) {
+            ButtonLeadingIcon(R.drawable.ic_open_video)
+            Text("Open video")
+        }
+        TextButton(onClick = onOpenSettings) {
+            ButtonLeadingIcon(R.drawable.ic_settings)
+            Text("Settings")
+        }
     }
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         if (maxWidth >= COMPACT_HEADER_MAX_WIDTH) {
@@ -527,8 +541,14 @@ private fun FolderRow(folder: LibraryFolder, onClick: () -> Unit) {
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_folder),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(folder.displayName, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
             Text(

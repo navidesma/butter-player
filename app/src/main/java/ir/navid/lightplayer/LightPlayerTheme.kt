@@ -3,7 +3,9 @@ package ir.navid.lightplayer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.colorResource
 
 private val LightPlayerColorScheme = darkColorScheme(
     // A lighter teal keeps primary text readable on dark surfaces.
@@ -19,11 +21,14 @@ private val LightPlayerColorScheme = darkColorScheme(
     onTertiary = Color(0xFF00344F),
     tertiaryContainer = Color(0xFF084763),
     onTertiaryContainer = Color(0xFFCBE8FF),
-    background = Color(0xFF061A17),
     onBackground = Color(0xFFE2F2EE),
-    surface = Color(0xFF0A2420),
+    surface = Color(0xFF132321),
     onSurface = Color(0xFFE2F2EE),
-    surfaceVariant = Color(0xFF1B3933),
+    surfaceVariant = Color(0xFF1C302D),
+    surfaceContainerLow = Color(0xFF101D1B),
+    surfaceContainer = Color(0xFF132321),
+    surfaceContainerHigh = Color(0xFF1C302D),
+    surfaceContainerHighest = Color(0xFF253B37),
     onSurfaceVariant = Color(0xFFBDD4CE),
     outline = Color(0xFF859D97),
     error = Color(0xFFFFB4AB),
@@ -35,8 +40,12 @@ private val LightPlayerColorScheme = darkColorScheme(
 
 @Composable
 fun LightPlayerTheme(content: @Composable () -> Unit) {
+    val background = colorResource(R.color.app_background)
+    val colorScheme = remember(background) {
+        LightPlayerColorScheme.copy(background = background, surfaceContainerLowest = background)
+    }
     MaterialTheme(
-        colorScheme = LightPlayerColorScheme,
+        colorScheme = colorScheme,
         content = content,
     )
 }
