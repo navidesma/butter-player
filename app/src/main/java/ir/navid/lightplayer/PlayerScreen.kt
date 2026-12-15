@@ -72,6 +72,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
@@ -89,7 +91,7 @@ private const val SEEK_INTERVAL_MS = 5_000L
 private const val CONTROL_HIDE_DELAY_MS = 3_500L
 private const val ROTATION_SUGGESTION_TIMEOUT_MS = 5_000L
 private const val SWIPE_SEEK_MS_PER_PIXEL = 120L
-private const val SWIPE_SEEK_UPDATE_INTERVAL_MS = 75L
+
 private const val DOUBLE_TAP_FEEDBACK_DURATION_MS = 3_000L
 private const val PLAYBACK_GESTURE_PREFERENCES = "playback_gesture_preferences"
 private const val PLAYBACK_BRIGHTNESS_KEY = "playback_brightness"
@@ -102,6 +104,8 @@ const val EXTERNAL_SUBTITLE_TRACK_KEY = "id:external-subtitle"
  * action by a few pixels seeks in either state.
  */
 private val CENTRAL_ACTION_WIDTH = 72.dp
+
+private data class GestureSeek(val positionMs: Long, val exact: Boolean)
 private val CENTRAL_ACTION_HEIGHT = 56.dp
 /**
  * The transient seek and gesture feedback anchors this far above and below the central action's
@@ -276,7 +280,10 @@ internal fun PlayerScreen(
     var swipeSeekPositionMs by remember { mutableLongStateOf(0L) }
     var swipeSeekDistancePx by remember { mutableStateOf(0f) }
     var isSwipeSeeking by remember { mutableStateOf(false) }
-    var lastSwipeSeekRequestMs by remember { mutableLongStateOf(0L) }
+    var pendingGestureSeek by remember(player) { mutableStateOf<GestureSeek?>(null) }
+    var lastGestureSeekMs by remember(player) { mutableLongStateOf(-1L) }
+    var playbackState by remember(player) { mutableIntStateOf(player.playbackState) }
+    var playWhenReady by remember(player) { mutableStateOf(player.playWhenReady) }
     var brightnessGestureStart by remember { mutableStateOf(DEFAULT_PLAYBACK_BRIGHTNESS) }
     var brightnessGestureDistancePx by remember { mutableStateOf(0f) }
     var brightnessGestureValue by remember { mutableStateOf(DEFAULT_PLAYBACK_BRIGHTNESS) }
@@ -349,6 +356,45 @@ internal fun PlayerScreen(
         )
     }
     val lifecycleOwner = LocalLifecycleOwner.current
+    fun seekWaitMs(seek: GestureSeek, nowMs: Long): Long = gestureSeekDelayMs(
+        nowMs = nowMs,
+        lastSeekMs = lastGestureSeekMs,
+        buffering = player.playbackState == Player.STATE_BUFFERING,
+        swipePreview = !seek.exact && isSwipeSeeking,
+        swipeRelease = !seek.exact && !isSwipeSeeking,
+    )
+
+    fun dispatchGestureSeek() {
+        val seek = pendingGestureSeek ?: return
+        if (isAwaitingSoftwareApproval || currentPlaybackError != null ||
+            player.playbackState == Player.STATE_IDLE
+        ) {
+            pendingGestureSeek = null
+            return
+        }
+        val nowMs = SystemClock.elapsedRealtime()
+        if (seekWaitMs(seek, nowMs) > 0L) return
+
+        pendingGestureSeek = null
+        // During buffering the reported position may still be a masked closest-sync request.
+        if (isDuplicateSeekTarget(player.currentPosition, seek.positionMs) &&
+            (!seek.exact || player.playbackState != Player.STATE_BUFFERING)
+        ) return
+        lastGestureSeekMs = nowMs
+        if (seek.exact) player.seekToExactly(seek.positionMs) else player.seekTo(seek.positionMs)
+    }
+
+    fun updateSwipeTarget(distancePx: Float) {
+        swipeSeekDistancePx += distancePx
+        val targetMs = (
+            swipeSeekStartPositionMs + swipeSeekDistancePx * SWIPE_SEEK_MS_PER_PIXEL
+        ).toLong().coerceIn(0L, player.duration.coerceAtLeast(0L))
+        if (targetMs != swipeSeekPositionMs) {
+            swipeSeekPositionMs = targetMs
+            pendingGestureSeek = GestureSeek(targetMs, exact = false)
+        }
+    }
+
     val videoGestureListener = remember(player) {
         PlayerVideoGestureListener(
             context = context,
@@ -365,24 +411,15 @@ internal fun PlayerScreen(
                 }
                 when (
                     val resolution = resolveDoubleTapSeekTarget(
-                        playerPositionMs = player.currentPosition,
+                        playerPositionMs = pendingGestureSeek?.positionMs ?: player.currentPosition,
                         durationMs = player.duration.coerceAtLeast(0L),
                         offsetMs = offsetMs,
                     )
                 ) {
                     DoubleTapSeekResolution.Unavailable -> Unit
                     is DoubleTapSeekResolution.Seek -> {
-                        // A repeated tap whose target is clamped to the position an in-flight
-                        // step already requested re-requests it; [isDuplicateSeekTarget] skips
-                        // the redundant seek. The feedback below still shows the cumulative move.
-                        if (!isDuplicateSeekTarget(player.currentPosition, resolution.targetMs)) {
-                            player.seekToExactly(resolution.targetMs)
-                        }
-                        // The player's reported position already carries the requested target,
-                        // so the next tap of a rapid sequence accumulates from it. A rapid burst
-                        // reports within itself: the first seek of a sequence reports from the
-                        // position it started at, every later tap of that sequence from the shared
-                        // base, so the chip shows the cumulative move instead of a per-tap slice.
+                        pendingGestureSeek = GestureSeek(resolution.targetMs, exact = true)
+                        dispatchGestureSeek()
                         val sequenceBaseMs = if (sequenceSeekIndex == 1) {
                             resolution.baseMs
                         } else {
@@ -394,51 +431,39 @@ internal fun PlayerScreen(
                             targetMs = resolution.targetMs,
                         )
                         doubleTapFeedbackId += 1
-                        controlsVisible = true
                     }
                 }
             },
             onSpeedBoostChanged = { isSpeedBoostActive = it && !isAwaitingSoftwareApproval },
             onSwipeSeekStarted = {
-                if (isAwaitingSoftwareApproval) return@PlayerVideoGestureListener
-                swipeSeekStartPositionMs = player.currentPosition.coerceAtLeast(0L)
+                if (isAwaitingSoftwareApproval || currentPlaybackError != null) {
+                    return@PlayerVideoGestureListener
+                }
+                swipeSeekStartPositionMs =
+                    (pendingGestureSeek?.positionMs ?: player.currentPosition).coerceAtLeast(0L)
                 swipeSeekPositionMs = swipeSeekStartPositionMs
                 swipeSeekDistancePx = 0f
                 isSwipeSeeking = player.duration > 0L
-                lastSwipeSeekRequestMs = 0L
+                if (isSwipeSeeking) doubleTapFeedback = null
             },
             onSwipeSeekDragged = { distancePx ->
-                swipeSeekDistancePx += distancePx
-                swipeSeekPositionMs = (
-                    swipeSeekStartPositionMs + swipeSeekDistancePx * SWIPE_SEEK_MS_PER_PIXEL
-                ).toLong().coerceIn(0L, player.duration.coerceAtLeast(0L))
-                val nowMs = SystemClock.elapsedRealtime()
-                if (
-                    isSwipeSeeking &&
-                        nowMs - lastSwipeSeekRequestMs >= SWIPE_SEEK_UPDATE_INTERVAL_MS
-                ) {
-                    player.seekTo(swipeSeekPositionMs)
-                    lastSwipeSeekRequestMs = nowMs
+                if (isSwipeSeeking) {
+                    updateSwipeTarget(distancePx)
+                    dispatchGestureSeek()
                 }
             },
-            onSwipeSeekFinished = {
-                // The 75 ms limiter already issued this exact target when the finger stopped
-                // here, so re-requesting it would only run the same seek machinery twice (see
-                // [isDuplicateSeekTarget]). A trailing target the limiter dropped still
-                // compares unequal and seeks.
-                if (
-                    isSwipeSeeking &&
-                        !isDuplicateSeekTarget(player.currentPosition, swipeSeekPositionMs)
-                ) {
-                    player.seekTo(swipeSeekPositionMs)
+            onSwipeSeekFinished = { releaseDistancePx ->
+                if (isSwipeSeeking) {
+                    isSwipeSeeking = false
+                    if (releaseDistancePx == null) {
+                        if (pendingGestureSeek?.exact == false) pendingGestureSeek = null
+                        playbackPositionMs = player.currentPosition.coerceAtLeast(0L)
+                    } else {
+                        updateSwipeTarget(releaseDistancePx)
+                        playbackPositionMs = swipeSeekPositionMs
+                        dispatchGestureSeek()
+                    }
                 }
-                isSwipeSeeking = false
-                // The position display is suppressed while the swipe owns it (controls show the
-                // live swipe value), and the 250 ms refresh loop only runs while playing, so a
-                // swipe that ends while paused would leave the elapsed label on its pre-swipe
-                // value. The requested target is exactly what the player reports, so adopt it.
-                playbackPositionMs = swipeSeekPositionMs
-                controlsVisible = true
             },
             onVerticalGestureStarted = { side ->
                 if (isAwaitingSoftwareApproval) return@PlayerVideoGestureListener
@@ -524,12 +549,36 @@ internal fun PlayerScreen(
         fun syncPlayerState() {
             durationMs = player.duration.coerceAtLeast(0L)
             isPlaying = player.isPlaying
+            playbackState = player.playbackState
+            playWhenReady = player.playWhenReady
             if (shouldUpdatePlayerPosition) {
                 playbackPositionMs = player.currentPosition.coerceAtLeast(0L)
             }
         }
 
-        val listener = object : androidx.media3.common.Player.Listener {
+        val listener = object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                syncPlayerState()
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                // A direct seek (timeline, session, Start over) supersedes a queued gesture.
+                // Gesture dispatch clears its own pending target before calling seekTo.
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) pendingGestureSeek = null
+                syncPlayerState()
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                pendingGestureSeek = null
+                lastGestureSeekMs = -1L
+                doubleTapFeedback = null
+                isSwipeSeeking = false
+            }
+
             override fun onIsPlayingChanged(playing: Boolean) {
                 syncPlayerState()
             }
@@ -542,6 +591,14 @@ internal fun PlayerScreen(
         syncPlayerState()
         onDispose { player.removeListener(listener) }
     }
+    val hasPendingGestureSeek = pendingGestureSeek != null
+    LaunchedEffect(player, hasPendingGestureSeek, playbackState, lastGestureSeekMs, isSwipeSeeking) {
+        val seek = pendingGestureSeek ?: return@LaunchedEffect
+        val waitMs = seekWaitMs(seek, SystemClock.elapsedRealtime())
+        if (waitMs > 0L) delay(waitMs)
+        dispatchGestureSeek()
+    }
+
     LaunchedEffect(player, controlsVisible, isPlaying, isScrubbing, isSwipeSeeking) {
         if (!controlsVisible || !isPlaying || isScrubbing || isSwipeSeeking) return@LaunchedEffect
 
@@ -557,8 +614,13 @@ internal fun PlayerScreen(
             controlsVisible = false
         }
     }
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) controlsVisible = true
+    LaunchedEffect(playWhenReady) {
+        if (!playWhenReady) controlsVisible = true
+    }
+    LaunchedEffect(playbackState, playbackError, softwarePlaybackOffer) {
+        if (playbackState == Player.STATE_ENDED || playbackError != null || softwarePlaybackOffer != null) {
+            controlsVisible = true
+        }
     }
     LaunchedEffect(controlsVisible) {
         onSystemBarsVisible(controlsVisible)
@@ -592,6 +654,8 @@ internal fun PlayerScreen(
                 Lifecycle.Event.ON_PAUSE -> {
                     rotationWatcher.disable()
                     rotationSuggestion = null
+                    pendingGestureSeek = null
+                    isSwipeSeeking = false
                 }
                 else -> Unit
             }
@@ -625,12 +689,12 @@ internal fun PlayerScreen(
         // there, so the app's overlay — controls, chips, sheets — stays out of the small window.
         if (controlsVisible && !isInPictureInPicture) {
             PlayerControls(
-                isPlaying = isPlaying,
+                isPlaying = playWhenReady && playbackState != Player.STATE_ENDED,
                 fileName = fileName,
                 playbackPositionMs = when {
                     isScrubbing -> scrubPositionMs
                     isSwipeSeeking -> swipeSeekPositionMs
-                    else -> playbackPositionMs
+                    else -> pendingGestureSeek?.positionMs ?: playbackPositionMs
                 },
                 durationMs = durationMs,
                 isScrubbing = isScrubbing,
@@ -638,7 +702,11 @@ internal fun PlayerScreen(
                 softwareDecodingActive = softwareDecodingActive,
                 softwarePlaybackOffer = softwarePlaybackOffer,
                 onTogglePlayback = {
-                    if (player.isPlaying) player.pause() else player.play()
+                    if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
+                        player.pause()
+                    } else {
+                        player.play()
+                    }
                     controlsVisible = true
                 },
                 onScrub = { positionMs ->
@@ -646,13 +714,15 @@ internal fun PlayerScreen(
                     scrubPositionMs = positionMs
                 },
                 onScrubStarted = {
+                    pendingGestureSeek = null
                     isScrubbing = true
                     scrubPositionMs = playbackPositionMs
                 },
                 onScrubFinished = {
-                    // Skipping here is the duplicate case [isDuplicateSeekTarget] documents:
-                    // inert unless the release targets the position the player already reports.
-                    if (!isDuplicateSeekTarget(player.currentPosition, scrubPositionMs)) {
+                    // During buffering the reported position may still be a masked sync seek.
+                    if (player.playbackState == Player.STATE_BUFFERING ||
+                        !isDuplicateSeekTarget(player.currentPosition, scrubPositionMs)
+                    ) {
                         player.seekToExactly(scrubPositionMs)
                     }
                     isScrubbing = false
@@ -661,7 +731,10 @@ internal fun PlayerScreen(
                 onScrubCancelled = {
                     isScrubbing = false
                 },
-                onOpenLibrary = onOpenLibrary,
+                onOpenLibrary = {
+                    pendingGestureSeek = null
+                    onOpenLibrary()
+                },
                 onShowTracks = { isTrackSheetVisible = true },
                 playerOrientation = playerOrientation,
                 onRotateTo = ::rotateTo,
@@ -789,7 +862,7 @@ private class PlayerVideoGestureListener(
     private val onSpeedBoostChanged: (Boolean) -> Unit,
     private val onSwipeSeekStarted: () -> Unit,
     private val onSwipeSeekDragged: (distancePx: Float) -> Unit,
-    private val onSwipeSeekFinished: () -> Unit,
+    private val onSwipeSeekFinished: (releaseDistancePx: Float?) -> Unit,
     private val onVerticalGestureStarted: (VerticalGestureSide) -> Unit,
     private val onVerticalGestureDragged: (side: VerticalGestureSide, distancePx: Float, height: Float) -> Unit,
     private val onVerticalGestureFinished: (VerticalGestureSide) -> Unit,
@@ -917,16 +990,13 @@ private class PlayerVideoGestureListener(
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
             when (gestureMode) {
                 PlayerGestureMode.HORIZONTAL_SEEK -> {
-                    // The final touch sample arrives with the lift, so the release x can sit
-                    // past the last MOVE the swipe accumulated from. Fold that trailing travel
-                    // in before the release commit — [onSwipeSeekDragged] makes it the new
-                    // swipe target — so the playhead lands where the finger stopped instead of
-                    // one move sample behind. A zero gap, the common case, makes this a no-op,
-                    // and a cancelled gesture must not move the target.
-                    if (event.actionMasked == MotionEvent.ACTION_UP) {
-                        onSwipeSeekDragged(event.x - lastSurfaceX)
+                    // Include motion between the last move and the lift in the final seek.
+                    val releaseDistancePx = if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        event.x - lastSurfaceX
+                    } else {
+                        null
                     }
-                    onSwipeSeekFinished()
+                    onSwipeSeekFinished(releaseDistancePx)
                 }
                 PlayerGestureMode.BRIGHTNESS -> onVerticalGestureFinished(VerticalGestureSide.BRIGHTNESS)
                 PlayerGestureMode.VOLUME -> onVerticalGestureFinished(VerticalGestureSide.VOLUME)
@@ -1405,59 +1475,7 @@ private fun ExoPlayer.disableSubtitles() {
         .build()
 }
 
-/**
- * Whether a discrete seek would re-request the position the player already reports, so the
- * caller can skip it and let an in-flight seek finish instead of queueing a duplicate.
- *
- * `ExoPlayer.seekTo` masks the player's playback information on the calling thread before the
- * seek is processed (verified against the Media3 1.10.1 bytecode: `ExoPlayerImpl.seekTo` masks
- * through `maskWindowPositionMsOrGetPeriodPositionUs`, which stores the *unadjusted* requested
- * target), and `getCurrentPosition()` returns that unadjusted target until the seek resolves.
- * An exact equality therefore means a seek to this exact target is already in flight — under
- * whatever parameters that request carried — or playback genuinely rests here. Equality alone
- * cannot tell the caller which, so each call site must be able to justify skipping on it:
- *
- * - The **swipe release** is where equality proves a genuine duplicate. Its 75 ms limiter
- *   issued the very same `seekTo` to the very same target under the same default parameters,
- *   so skipping discards a byte-identical request — and this is the one duplicate Media3 does
- *   *not* collapse internally. `ExoPlayerImplInternal.seekToInternal` short-circuits only when
- *   the seek-parameter-**adjusted** target equals the reported position; the swipe uses
- *   closest-sync parameters, so while the limiter's request is still in flight the reported
- *   position is the *unadjusted* masked target, and off-keyframe it does not equal its own
- *   closest-sync adjustment. The duplicate would therefore run the full seek path
- *   (`seekToPeriodPosition`: stop the renderers, mask the state, and re-read the media period
- *   at the same sync point the pending request is already landing on — the prepared period is
- *   reused, so this is seek machinery, not a decoder restart) for a playhead that ends where
- *   the pending request already targets. No on-screen latency win is claimed for it: the
- *   pending request lands at the same sync point in the same time either way, which is why
- *   before/after buffering measurements matched. The provable benefit is the skipped redundant
- *   seek itself. This is the case that fires in normal use.
- * - The **exact commits** (timeline release, double tap) engage the guard only when their
- *   target is the position the player already reports: a drag that returns to its anchor, or a
- *   double-tap step fully clamped at the media start or end. These are exactly the requests
- *   Media3's own short-circuit already collapses while `READY` or `BUFFERING` — an exact
- *   target is its own adjusted value — so the skip saves the app-side buffer-state mask and
- *   the message round trip, not a decoder restart. Their independent value is at `ENDED`,
- *   where Media3 deliberately skips the short-circuit: whether the guard can engage there is
- *   media-dependent, because at `ENDED` the reported position is the last sample's position
- *   rather than the duration (observed 90007 ms for a 90000 ms fixture), so only a file whose
- *   last sample lands exactly at the duration can compare equal. `IDLE` cannot reach either
- *   call site: the guarded double tap is rejected while the software offer or an error is
- *   shown, and the timeline renders and stays disabled for both.
- *
- * The one case equality conflates rather than proves is a pending *closest-sync* request
- * masking the reported position while an exact commit targets the same number: the pending
- * request resolves to its nearest sync point, so the skipped exact seek would have landed up
- * to one GOP away. That needs a cross-gesture coincidence — the previous request masked the
- * position to exactly the number the next commit clamps to or returns its anchor to — and its
- * outcomes differ only inside the same GOP the user's own previous request already targeted,
- * so no guard here can silently drop a seek to a genuinely different place.
- *
- * A seek that has resolved usually reports a position a few milliseconds off its requested
- * target (the frame the extractor actually lands on), so a genuinely new target almost never
- * compares equal and this guard stays inert for it; the inequality is exact, not
- * tolerance-based, so a nearby but different target always seeks.
- */
+/** Skips a seek when the player already reports that exact position. */
 internal fun isDuplicateSeekTarget(currentPositionMs: Long, targetMs: Long): Boolean =
     currentPositionMs == targetMs
 

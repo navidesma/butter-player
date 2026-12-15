@@ -166,18 +166,7 @@ internal sealed class DoubleTapSeekResolution {
     }
 }
 
-/**
- * The target of one double-tap seek, resolved against the player's reported position.
- *
- * `ExoPlayer.seekTo` masks the position synchronously on the calling thread: the requested
- * position is stored in the player's playback information before the seek is processed, and
- * `getCurrentPosition()` returns it until the seek resolves. The caller therefore does not need
- * to remember the requested target to accumulate a rapid sequence — the second tap of a burst
- * reads the masked target of the first through [playerPositionMs], and every other seek path
- * (timeline release, swipe-seek, system MediaSession seek, Start over) replaces the masked
- * position with its own target, so the next double tap always starts from the position the
- * player reports rather than a stale request.
- */
+/** Resolves a five-second step from the newest pending target or the player's position. */
 internal fun resolveDoubleTapSeekTarget(
     playerPositionMs: Long,
     durationMs: Long,
@@ -197,3 +186,23 @@ internal fun resolveDoubleTapSeekTarget(
  */
 internal fun doubleTapFeedbackLabel(amountMs: Long, targetMs: Long): String =
     "%+.1f s · %s".format(InterfaceLocale, amountMs / 1000.0, formatTime(targetMs))
+
+/**
+ * A seek can supersede an earlier request even while the player is buffering. Give the
+ * earlier request a brief chance to finish without making readiness a requirement.
+ */
+internal fun gestureSeekDelayMs(
+    nowMs: Long,
+    lastSeekMs: Long,
+    buffering: Boolean,
+    swipePreview: Boolean,
+    swipeRelease: Boolean = false,
+): Long {
+    if (lastSeekMs < 0L || swipeRelease) return 0L
+    val intervalMs = when {
+        buffering -> 120L
+        swipePreview -> 75L
+        else -> return 0L
+    }
+    return (intervalMs - (nowMs - lastSeekMs)).coerceAtLeast(0L)
+}

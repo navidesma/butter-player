@@ -267,4 +267,22 @@ class DoubleTapSeekGestureTest {
         assertEquals("+5.0 s · 0:12", doubleTapFeedbackLabel(amountMs = 5_000L, targetMs = 12_034L))
         assertEquals("-2.0 s · 0:00", doubleTapFeedbackLabel(amountMs = -2_000L, targetMs = 0L))
     }
+    @Test
+    fun `buffering cannot indefinitely block a newer target`() {
+        assertEquals(0L, gestureSeekDelayMs(1_000L, -1L, buffering = true, swipePreview = false))
+        assertEquals(90L, gestureSeekDelayMs(1_030L, 1_000L, buffering = true, swipePreview = false))
+        assertEquals(0L, gestureSeekDelayMs(1_120L, 1_000L, buffering = true, swipePreview = false))
+        assertEquals(0L, gestureSeekDelayMs(1_030L, 1_000L, buffering = false, swipePreview = false))
+    }
+
+    @Test
+    fun `swipe releases bypass the preview interval and buffering wait`() {
+        assertEquals(45L, gestureSeekDelayMs(1_030L, 1_000L, buffering = false, swipePreview = true))
+        assertEquals(90L, gestureSeekDelayMs(1_030L, 1_000L, buffering = true, swipePreview = true))
+        assertEquals(
+            0L,
+            gestureSeekDelayMs(1_030L, 1_000L, buffering = true, swipePreview = false, swipeRelease = true),
+        )
+    }
+
 }
