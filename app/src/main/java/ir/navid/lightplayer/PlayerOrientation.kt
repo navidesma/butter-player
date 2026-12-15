@@ -23,27 +23,27 @@ internal enum class PlayerOrientation(val requestedOrientation: Int) {
     fun toggled(): PlayerOrientation = if (this == PORTRAIT) LANDSCAPE else PORTRAIT
 }
 
-/** Sensor-angle bands that mean the device is held on its side; everything else is upright. */
-private const val LANDSCAPE_MIN_ANGLE = 60
-private const val LANDSCAPE_MAX_ANGLE = 120
-private const val REVERSE_LANDSCAPE_MIN_ANGLE = 240
-private const val REVERSE_LANDSCAPE_MAX_ANGLE = 300
+internal enum class DeviceOrientation {
+    UPRIGHT,
+    CLOCKWISE,
+    UPSIDE_DOWN,
+    COUNTERCLOCKWISE;
 
-/**
- * Maps a sensor angle as [OrientationEventListener] reports it (0–359, or
- * [OrientationEventListener.ORIENTATION_UNKNOWN]) to the locked orientation the device is
- * physically held in: near 0 or 180 degrees is portrait either way up, near 90 or 270 is
- * landscape.
- */
-internal fun Int.toDeviceOrientation(): PlayerOrientation? {
-    if (this == OrientationEventListener.ORIENTATION_UNKNOWN) return null
-    return if (this in LANDSCAPE_MIN_ANGLE..LANDSCAPE_MAX_ANGLE ||
-        this in REVERSE_LANDSCAPE_MIN_ANGLE..REVERSE_LANDSCAPE_MAX_ANGLE
-    ) {
-        PlayerOrientation.LANDSCAPE
-    } else {
-        PlayerOrientation.PORTRAIT
-    }
+    fun playerOrientation(naturalLandscape: Boolean): PlayerOrientation =
+        if ((ordinal % 2 == 0) == naturalLandscape) PlayerOrientation.LANDSCAPE
+        else PlayerOrientation.PORTRAIT
+
+    // Display rotation and the physical sensor angle use opposite directions.
+    fun quarterTurnsFromDisplay(displayRotation: Int): Int = (ordinal + displayRotation) % 4
+}
+
+/** Leave a dead zone between the four stable holds, including while the device is flat. */
+internal fun Int.toDeviceOrientation(): DeviceOrientation? = when (this) {
+    in 0..30, in 330..359 -> DeviceOrientation.UPRIGHT
+    in 60..120 -> DeviceOrientation.CLOCKWISE
+    in 150..210 -> DeviceOrientation.UPSIDE_DOWN
+    in 240..300 -> DeviceOrientation.COUNTERCLOCKWISE
+    else -> null
 }
 
 private const val DEVICE_ORIENTATION_STABILITY_MS = 600L
@@ -87,17 +87,17 @@ internal fun nextRotationSuggestion(
 internal class DeviceRotationWatcher(
     context: Context,
     private val scope: CoroutineScope,
-    private val onStableDeviceOrientation: (PlayerOrientation) -> Unit,
+    private val onStableDeviceOrientation: (DeviceOrientation) -> Unit,
 ) {
-    private var candidate: PlayerOrientation? = null
+    private var candidate: DeviceOrientation? = null
     private var stabilityJob: Job? = null
     private val listener = object : OrientationEventListener(context) {
         override fun onOrientationChanged(orientation: Int) {
-            val deviceOrientation = orientation.toDeviceOrientation() ?: return
+            val deviceOrientation = orientation.toDeviceOrientation()
             if (deviceOrientation == candidate) return
             candidate = deviceOrientation
             stabilityJob?.cancel()
-            stabilityJob = scope.launch {
+            stabilityJob = if (deviceOrientation == null) null else scope.launch {
                 delay(DEVICE_ORIENTATION_STABILITY_MS)
                 onStableDeviceOrientation(deviceOrientation)
             }

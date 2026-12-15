@@ -28,6 +28,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,6 +55,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
@@ -267,6 +273,7 @@ internal fun PlayerScreen(
     onTrackSelected: (trackType: Int, trackKey: String) -> Unit,
     onSubtitlesDisabled: () -> Unit,
     isInPictureInPicture: Boolean,
+    isPlayerActive: Boolean,
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var isSpeedBoostActive by remember { mutableStateOf(false) }
@@ -309,7 +316,7 @@ internal fun PlayerScreen(
      * never repeats it, while a stable return to the locked orientation dismisses the stale
      * chip and lets the next stable move to the opposite orientation raise a fresh one.
      */
-    var lastStableDeviceOrientation by remember { mutableStateOf<PlayerOrientation?>(null) }
+    var lastStableDeviceOrientation by remember { mutableStateOf<DeviceOrientation?>(null) }
     /**
      * The center of the region between the controls' top row and bottom controls, in root
      * coordinates, as [PlayerControls] reports it, together with that region's height. Only
@@ -344,12 +351,14 @@ internal fun PlayerScreen(
             context = context,
             scope = rotationScope,
             onStableDeviceOrientation = { deviceOrientation ->
+                val displayMode = composeView.display?.mode
+                val naturalLandscape = displayMode != null && displayMode.physicalWidth > displayMode.physicalHeight
                 val previousStableDeviceOrientation = lastStableDeviceOrientation
                 lastStableDeviceOrientation = deviceOrientation
                 rotationSuggestion = nextRotationSuggestion(
-                    deviceOrientation = deviceOrientation,
+                    deviceOrientation = deviceOrientation.playerOrientation(naturalLandscape),
                     lockedOrientation = lockedOrientation,
-                    previousStableDeviceOrientation = previousStableDeviceOrientation,
+                    previousStableDeviceOrientation = previousStableDeviceOrientation?.playerOrientation(naturalLandscape),
                     currentSuggestion = rotationSuggestion,
                 )
             },
@@ -647,7 +656,12 @@ internal fun PlayerScreen(
      * The watcher runs only while the player is the foreground screen so the emulator's idle
      * sensor cannot raise a suggestion from the library, and backgrounding clears any stale one.
      */
-    DisposableEffect(lifecycleOwner, rotationWatcher) {
+    DisposableEffect(lifecycleOwner, rotationWatcher, isPlayerActive, isInPictureInPicture) {
+        if (!isPlayerActive || isInPictureInPicture) {
+            rotationSuggestion = null
+            isTrackSheetVisible = false
+            return@DisposableEffect onDispose {}
+        }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> rotationWatcher.enable()
@@ -672,7 +686,8 @@ internal fun PlayerScreen(
     }
 
     // Android Back closes the track sheet before it leaves the player for the library.
-    BackHandler(enabled = isTrackSheetVisible) { isTrackSheetVisible = false }
+    val showTrackSheet = isPlayerActive && !isInPictureInPicture && isTrackSheetVisible
+    BackHandler(enabled = showTrackSheet) { isTrackSheetVisible = false }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned { overlayHeightPx = it.size.height }) {
         AndroidView(
@@ -751,15 +766,24 @@ internal fun PlayerScreen(
                 },
             )
         }
-        rotationSuggestion?.takeIf { !isInPictureInPicture }?.let { suggestion ->
+        rotationSuggestion?.takeIf { isPlayerActive && !isInPictureInPicture }?.let { suggestion ->
+            val quarterTurns = lastStableDeviceOrientation
+                ?.quarterTurnsFromDisplay(composeView.display?.rotation ?: 0) ?: 0
+            val alignment = when (quarterTurns) {
+                1 -> Alignment.CenterStart
+                2 -> Alignment.BottomCenter
+                3 -> Alignment.CenterEnd
+                else -> Alignment.TopCenter
+            }
             RotationSuggestionChip(
                 target = suggestion,
                 onClick = { rotateTo(suggestion) },
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 96.dp)
-                    .zIndex(3f),
+                    .align(alignment)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(16.dp)
+                    .zIndex(3f)
+                    .rotateSuggestion(quarterTurns),
             )
         }
         if (isSpeedBoostActive && !isInPictureInPicture) {
@@ -816,7 +840,7 @@ internal fun PlayerScreen(
         }
     }
 
-    if (isTrackSheetVisible && !isInPictureInPicture) {
+    if (showTrackSheet) {
         TrackSelectionSheet(
             player = player,
             tracksVersion = tracksVersion,
@@ -1235,6 +1259,20 @@ private fun SoftwareDecodingBadge(modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.labelLarge,
     )
 }
+
+/** Reserve the rotated footprint so the entire button stays inside the window edge. */
+private fun Modifier.rotateSuggestion(quarterTurns: Int): Modifier = layout { measurable, constraints ->
+    val sideways = quarterTurns % 2 != 0
+    val child = measurable.measure(
+        if (sideways) Constraints(maxWidth = constraints.maxHeight, maxHeight = constraints.maxWidth)
+        else constraints,
+    )
+    val width = if (sideways) child.height else child.width
+    val height = if (sideways) child.width else child.height
+    layout(width, height) {
+        child.place((width - child.width) / 2, (height - child.height) / 2)
+    }
+}.rotate(-90f * quarterTurns)
 
 /**
  * The transient tappable offer the player raises when the device is held in the orientation the

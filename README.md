@@ -6,7 +6,7 @@ The current development build (`0.0.0`) requires Android 10 (API 29) or later. V
 
 ## Current slice
 
-- Opens to a local folder-first library that reads Android `MediaStore` videos after the user grants scoped video-media access. It shows only folders with videos, then only the videos directly inside the opened folder; search and newest/name/duration sorting apply within that folder. The last-played video is marked in its own folder, the last opened folder is restored after relaunch, and the document picker remains available for individual files. A one-line breadcrumb row under the header names the library root and every ancestor of the open folder — each a direct tappable step — and the current folder is the final crumb. The header keeps its title and actions on one row at 560 dp width and above and stacks them below the title on narrower windows. Android Back works outside in: an open surface closes first, then the player, then one parent folder per press; at the library root Android owns Back and it leaves the app.
+- Opens to a local folder-first library that reads Android `MediaStore` videos after the user grants scoped video-media access. It shows only folders with videos, then only the videos directly inside the opened folder; search and newest/name/duration sorting apply within that folder. The last-played video is marked in its own folder, the last opened folder is restored after relaunch, and the document picker remains available for individual files. A one-line breadcrumb row under the header names the library root and every ancestor of the open folder — each a direct tappable step — and the current folder is the final crumb. The header keeps its title and actions on one row at 560 dp width and above and stacks them below the title on narrower windows. Android Back closes an open surface or leaves the player first. From any library folder, Back leaves the app.
 - Opens a video with a short 180 ms crossfade handoff that only the library layer carries: playback composes and starts decoding without waiting for the fade, and the library fades back in over the player's last frame. The handoff follows the system animator duration scale (an instant cut at 0). Returning from the player restores the library's search query, sort choice, and list scroll exactly, clamping a scroll position whose rows no longer exist.
 - Generates compact, lazy-loaded video thumbnail frames from 30% through each video in the local library. At most two frame extractions run at once and off-screen requests cancel while waiting; files whose preview frame cannot decode retain a neutral placeholder.
 - Uses an adaptive launcher icon with Android themed-icon support.
@@ -212,6 +212,10 @@ The `local.properties` fixture URLs are also debug-only by construction: the `re
 ### Gesture seek validation
 
 The follow-up passed 129 JVM tests, debug lint with zero errors, and the debug APK build. On Android 16, four rapid taps advanced the position from 16 to 31 seconds in an AVC sample with 10-second keyframe intervals. Double-tap and swipe feedback appeared with the timeline hidden, and the timeline stayed hidden after release. Time from gesture to the first new frame on the Xiaomi Pad 7 remains unmeasured.
+
+### Library Back and rotation suggestion validation
+
+On the Android 16 emulator, Back closed Settings and returned to the current folder. The next Back press returned to the launcher. Simulated turns placed the upright rotation button at opposite edges, a tap rotated playback, and laying the device flat during the stability delay cancelled the pending suggestion. The debug build and all 126 JVM tests passed, with zero lint errors.
 
 ### Integrated Android quality pass (Milestone 9)
 

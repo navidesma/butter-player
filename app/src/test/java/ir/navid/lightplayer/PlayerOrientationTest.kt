@@ -14,16 +14,39 @@ class PlayerOrientationTest {
 
     @Test
     fun uprightAnglesMapToPortraitEitherWayUp() {
-        listOf(0, 30, 59, 121, 150, 180, 239, 301, 359).forEach { angle ->
-            assertEquals("angle $angle", PlayerOrientation.PORTRAIT, angle.toDeviceOrientation())
+        listOf(0, 30, 150, 180, 210, 330, 359).forEach { angle ->
+            assertEquals("angle $angle", PlayerOrientation.PORTRAIT, angle.toDeviceOrientation()?.playerOrientation(naturalLandscape = false))
         }
     }
 
     @Test
     fun sidewaysAnglesMapToLandscape() {
         listOf(60, 90, 120, 240, 270, 300).forEach { angle ->
-            assertEquals("angle $angle", PlayerOrientation.LANDSCAPE, angle.toDeviceOrientation())
+            assertEquals("angle $angle", PlayerOrientation.LANDSCAPE, angle.toDeviceOrientation()?.playerOrientation(naturalLandscape = false))
         }
+    }
+
+    @Test
+    fun intermediateAnglesDoNotCountAsStableHolds() {
+        listOf(31, 59, 121, 149, 211, 239, 301, 329).forEach { angle ->
+            assertNull(angle.toDeviceOrientation())
+        }
+    }
+
+    @Test
+    fun physicalTopTracksBothDirectionsRelativeToTheDisplay() {
+        assertEquals(1, 90.toDeviceOrientation()?.quarterTurnsFromDisplay(0))
+        assertEquals(3, 270.toDeviceOrientation()?.quarterTurnsFromDisplay(0))
+        assertEquals(1, 0.toDeviceOrientation()?.quarterTurnsFromDisplay(1))
+        assertEquals(3, 180.toDeviceOrientation()?.quarterTurnsFromDisplay(1))
+        assertEquals(0, 270.toDeviceOrientation()?.quarterTurnsFromDisplay(1))
+        assertEquals(0, 90.toDeviceOrientation()?.quarterTurnsFromDisplay(3))
+    }
+
+    @Test
+    fun sensorAnglesRespectTheDisplaysNaturalOrientation() {
+        assertEquals(PlayerOrientation.LANDSCAPE, 0.toDeviceOrientation()?.playerOrientation(naturalLandscape = true))
+        assertEquals(PlayerOrientation.PORTRAIT, 90.toDeviceOrientation()?.playerOrientation(naturalLandscape = true))
     }
 
     @Test

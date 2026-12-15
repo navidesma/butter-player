@@ -132,6 +132,7 @@ private class VideoThumbnailLoader(private val context: Context) {
 
 @Composable
 fun LibraryScreen(
+    isLibraryActive: Boolean,
     videos: List<LibraryVideo>,
     mostRecent: PlaybackProgress?,
     isLoading: Boolean,
@@ -148,6 +149,9 @@ fun LibraryScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedSortName by rememberSaveable { mutableStateOf(LibrarySort.NEWEST.name) }
     var isSortMenuVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(isLibraryActive) {
+        if (!isLibraryActive) isSortMenuVisible = false
+    }
     val selectedSort = LibrarySort.valueOf(selectedSortName)
     val trimmedSearchQuery = searchQuery.trim()
     val visibleVideos = remember(videos, currentFolderPath) {
@@ -187,13 +191,13 @@ fun LibraryScreen(
             .navigationBarsPadding()
             .padding(horizontal = 24.dp, vertical = 20.dp),
     ) {
-        // Android Back closes the sort menu before it steps a folder up or leaves the app.
-        BackHandler(enabled = isSortMenuVisible) { isSortMenuVisible = false }
+        // Only the active library may intercept Back to close its sort menu.
+        BackHandler(enabled = isLibraryActive && isSortMenuVisible) { isSortMenuVisible = false }
 
         LibraryHeader(
             showsSortControl = hasVideoAccess && visibleVideos.isNotEmpty(),
             selectedSort = selectedSort,
-            isSortMenuVisible = isSortMenuVisible,
+            isSortMenuVisible = isLibraryActive && isSortMenuVisible,
             onSortMenuVisibilityChange = { isSortMenuVisible = it },
             onSortSelected = { sort ->
                 selectedSortName = sort.name

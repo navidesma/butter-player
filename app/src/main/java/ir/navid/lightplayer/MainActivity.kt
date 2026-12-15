@@ -580,21 +580,9 @@ private fun LightPlayerApp(
         isLibraryLoading = false
     }
 
-    BackHandler(
-        // Android Back works from the outside in: an open surface or the player is consumed
-        // first, then the parent folder of the library. At the library root nothing of the app's
-        // owns the press, so Back is left to Android and leaves the app.
-        enabled = isAndroidBackConsumedByLibrary(
-            isSettingsOpen = showSettings,
-            isPlayerOpen = controller.selectedUriString != null,
-            currentFolderPath = currentLibraryFolderPath,
-        ),
-    ) {
-        when {
-            showSettings -> showSettings = false
-            controller.selectedUriString != null -> leavePlayer()
-            else -> selectLibraryFolder(parentFolderPath(currentLibraryFolderPath))
-        }
+    // Open surfaces handle Back first. Any library folder leaves Back to Android.
+    BackHandler(enabled = showSettings || controller.selectedUriString != null) {
+        if (showSettings) showSettings = false else leavePlayer()
     }
 
     /**
@@ -690,6 +678,7 @@ private fun LightPlayerApp(
                         }
                     },
                     isInPictureInPicture = isInPictureInPicture,
+                    isPlayerActive = targetScreen == AppScreen.PLAYER,
                 )
             }
 
@@ -712,6 +701,7 @@ private fun LightPlayerApp(
                             )
 
                             else -> LibraryScreen(
+                                isLibraryActive = targetScreen == AppScreen.LIBRARY,
                                 videos = libraryVideos,
                                 mostRecent = mostRecentProgress,
                                 isLoading = isLibraryLoading,

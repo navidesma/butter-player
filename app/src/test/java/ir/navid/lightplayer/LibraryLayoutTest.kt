@@ -1,8 +1,6 @@
 package ir.navid.lightplayer
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LibraryLayoutTest {
@@ -21,38 +19,5 @@ class LibraryLayoutTest {
     fun folderPathSegments_treatsRootAndBlankAsEmpty() {
         assertEquals(emptyList<String>(), folderPathSegments(""))
         assertEquals(emptyList<String>(), folderPathSegments("/"))
-    }
-
-    @Test
-    fun parentFolderPath_dropsTheLastSegment() {
-        assertEquals("Movies", parentFolderPath("Movies/2024"))
-    }
-
-    @Test
-    fun parentFolderPath_staysAtTheRootForAFolderDirectlyUnderIt() {
-        assertEquals("", parentFolderPath("Movies"))
-    }
-
-    @Test
-    fun parentFolderPath_staysAtTheRootAtTheRoot() {
-        assertEquals("", parentFolderPath(""))
-    }
-
-    @Test
-    fun androidBackIsConsumedWhileSettingsAreOpenOrPlaybackRunsOrAFolderIsOpen() {
-        assertTrue(isAndroidBackConsumedByLibrary(isSettingsOpen = true, isPlayerOpen = false, currentFolderPath = ""))
-        assertTrue(isAndroidBackConsumedByLibrary(isSettingsOpen = false, isPlayerOpen = true, currentFolderPath = ""))
-        assertTrue(isAndroidBackConsumedByLibrary(isSettingsOpen = false, isPlayerOpen = false, currentFolderPath = "Movies"))
-    }
-
-    @Test
-    fun androidBackIsLeftToAndroidAtTheLibraryRoot() {
-        assertFalse(isAndroidBackConsumedByLibrary(isSettingsOpen = false, isPlayerOpen = false, currentFolderPath = ""))
-    }
-
-    @Test
-    fun androidBackIsLeftToAndroidWhenSettingsAndPlaybackAreGoneEvenWithABlankFolderPath() {
-        assertFalse(isAndroidBackConsumedByLibrary(isSettingsOpen = false, isPlayerOpen = false, currentFolderPath = "  / "))
-        assertFalse(isAndroidBackConsumedByLibrary(isSettingsOpen = false, isPlayerOpen = false, currentFolderPath = "//"))
     }
 }
