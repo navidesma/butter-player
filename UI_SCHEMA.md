@@ -1,4 +1,4 @@
-# Light Player UI Schema
+# Butter Player UI Schema
 
 This document covers the Android library, player interaction model, local resume prompt, and playback settings.
 

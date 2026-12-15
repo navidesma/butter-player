@@ -1,5 +1,6 @@
 # Android / Gradle local state
 .gradle/
+.kotlin/
 **/build/
 local.properties
 .externalNativeBuild/

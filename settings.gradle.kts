@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Light Player"
+rootProject.name = "Butter Player"
 include(":app")

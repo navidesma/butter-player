@@ -8,14 +8,13 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val releaseSigningProperties = Properties().also { properties ->
-    rootProject.file("release-signing.properties").inputStream().use(properties::load)
-}
+val releaseSigningFile = providers.gradleProperty("butterplayerSigningProperties").orNull
+    ?.let { rootProject.file(it).canonicalFile }
 
 // Machine-local update-fixture configuration, never committed: `local.properties` may define the
-// release feed the updater checks (`lightplayerUpdateApiUrl`, the GitHub `…/releases/latest`
+// release feed the updater checks (`butterplayerUpdateApiUrl`, the GitHub `…/releases/latest`
 // URL or a local fixture server) and the human page its manual fallback opens
-// (`lightplayerUpdateReleasesUrl`). Both stay empty in every committed build, which is what
+// (`butterplayerUpdateReleasesUrl`). Both stay empty in every committed build, which is what
 // leaves the updater honestly "unavailable" until the public repository is rolled out. They
 // feed only the default config — the `release` build type overrides both fields with empty
 // strings, so a fixture left configured on this machine can never be baked into a signed
@@ -27,8 +26,8 @@ val updateSourceProperties = Properties().also { properties ->
 private fun updateSourceUrl(property: String): String =
     updateSourceProperties.getProperty(property).orEmpty().trim().replace("\\", "/").replace("\"", "")
 
-val updateApiUrl = updateSourceUrl("lightplayerUpdateApiUrl")
-val updateReleasesPageUrl = updateSourceUrl("lightplayerUpdateReleasesUrl")
+val updateApiUrl = updateSourceUrl("butterplayerUpdateApiUrl")
+val updateReleasesPageUrl = updateSourceUrl("butterplayerUpdateReleasesUrl")
 
 kotlin {
     compilerOptions {
@@ -37,7 +36,7 @@ kotlin {
 }
 
 android {
-    namespace = "ir.navid.lightplayer"
+    namespace = "ir.navid.butterplayer"
     compileSdk {
         version = release(36) {
             minorApiLevel = 1
@@ -45,14 +44,14 @@ android {
     }
 
     defaultConfig {
-        applicationId = "ir.navid.lightplayer"
+        applicationId = "ir.navid.butterplayer"
         minSdk = 29
         targetSdk = 36
         // The committed identity is version 1 / 0.0.0. A build may override both through Gradle
-        // properties (`-PlightplayerVersionCode=2 -PlightplayerVersionName=0.0.1`) to produce the
+        // properties (`-PbutterplayerVersionCode=2 -PbutterplayerVersionName=0.0.1`) to produce the
         // signed update fixtures the updater's validation installs; the defaults never change.
-        versionCode = (project.findProperty("lightplayerVersionCode") as? String ?: "1").toIntOrNull() ?: 1
-        versionName = (project.findProperty("lightplayerVersionName") as? String) ?: "0.0.0"
+        versionCode = (project.findProperty("butterplayerVersionCode") as? String ?: "1").toIntOrNull() ?: 1
+        versionName = (project.findProperty("butterplayerVersionName") as? String) ?: "0.0.0"
         buildConfigField("String", "UPDATE_API_URL", "\"$updateApiUrl\"")
         buildConfigField("String", "UPDATE_RELEASES_PAGE_URL", "\"$updateReleasesPageUrl\"")
     }
@@ -67,12 +66,18 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    signingConfigs {
-        create("release") {
-            storeFile = rootProject.file(releaseSigningProperties.getProperty("storeFile"))
-            storePassword = releaseSigningProperties.getProperty("storePassword")
-            keyAlias = releaseSigningProperties.getProperty("keyAlias")
-            keyPassword = releaseSigningProperties.getProperty("keyPassword")
+    val officialSigning = releaseSigningFile?.let { file ->
+        val properties = Properties().also { file.inputStream().use(it::load) }
+        signingConfigs.create("release") {
+            fun requiredProperty(name: String): String =
+                requireNotNull(properties.getProperty(name)?.takeIf(String::isNotBlank)) {
+                    "Missing $name in Butter Player release signing properties."
+                }
+
+            storeFile = file.parentFile.resolve(requiredProperty("storeFile"))
+            storePassword = requiredProperty("storePassword")
+            keyAlias = requiredProperty("keyAlias")
+            keyPassword = requiredProperty("keyPassword")
         }
     }
 
@@ -86,7 +91,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = officialSigning
             // A build-type BuildConfig field overrides the default-config one, so whatever
             // machine-local fixture `local.properties` defines for the dev build, a signed
             // release ships an empty feed: its updater states "Updates are unavailable for

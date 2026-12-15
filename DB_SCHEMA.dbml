@@ -1,4 +1,4 @@
-// Local Room persistence schema for Light Player. Covers app-owned playback progress and track choices only; it omits media files and document-provider metadata.
+// Local Room persistence schema for Butter Player. Covers app-owned playback progress and track choices only; it omits media files and document-provider metadata.
 
 Table playback_progress {
   uri varchar [pk, note: 'Persisted Android document URI']
