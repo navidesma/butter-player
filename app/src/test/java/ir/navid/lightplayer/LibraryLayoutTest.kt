@@ -55,21 +55,4 @@ class LibraryLayoutTest {
         assertFalse(isAndroidBackConsumedByLibrary(isSettingsOpen = false, isPlayerOpen = false, currentFolderPath = "  / "))
         assertFalse(isAndroidBackConsumedByLibrary(isSettingsOpen = false, isPlayerOpen = false, currentFolderPath = "//"))
     }
-
-    @Test
-    fun transitionDurationFollowsTheAnimatorScale() {
-        assertEquals(180, scaledTransitionDurationMs(baseTransitionMs = 180, animatorScale = 1f))
-        assertEquals(90, scaledTransitionDurationMs(baseTransitionMs = 180, animatorScale = 0.5f))
-        assertEquals(135, scaledTransitionDurationMs(baseTransitionMs = 180, animatorScale = 0.75f))
-    }
-
-    @Test
-    fun transitionDurationBecomesAnInstantCutWhenAnimationsAreOff() {
-        assertEquals(0, scaledTransitionDurationMs(baseTransitionMs = 180, animatorScale = 0f))
-    }
-
-    @Test
-    fun transitionDurationNeverGoesNegative() {
-        assertEquals(0, scaledTransitionDurationMs(baseTransitionMs = 180, animatorScale = -1f))
-    }
 }

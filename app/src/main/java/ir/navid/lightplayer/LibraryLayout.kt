@@ -1,7 +1,6 @@
 package ir.navid.lightplayer
 
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 
 /**
  * The library header keeps its title and its actions on one row while the window is at least this
@@ -38,11 +37,3 @@ internal fun isAndroidBackConsumedByLibrary(
     isPlayerOpen: Boolean,
     currentFolderPath: String,
 ): Boolean = isSettingsOpen || isPlayerOpen || folderPathSegments(currentFolderPath).isNotEmpty()
-
-/**
- * The length of the open/close handoff between the library and the player, scaled by the system's
- * animator duration scale: the developer option slows the handoff along with every other animator
- * and switches it off at 0, where the handoff becomes an instant cut.
- */
-internal fun scaledTransitionDurationMs(baseTransitionMs: Int, animatorScale: Float): Int =
-    (baseTransitionMs * animatorScale).roundToInt().coerceAtLeast(0)

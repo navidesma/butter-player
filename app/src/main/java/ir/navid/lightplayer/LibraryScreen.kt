@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -307,10 +308,16 @@ private fun LibraryHeader(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 title()
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions() }
+                // The actions take the remaining width and wrap inside it, so a window wide
+                // enough for one row keeps one row, while a large accessibility font scale
+                // wraps the actions to the next line instead of spilling them past the edge.
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) { actions() }
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -378,10 +385,13 @@ private fun FolderBreadcrumbs(
     ) {
         Crumb(label = "Library", onClick = { onOpenFolder("") })
         segments.forEachIndexed { index, segment ->
+            // Cleared, not labelled: the separators are layout, not content, so a screen reader
+            // walks the crumbs themselves without a "slash" between every one.
             Text(
                 text = "/",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.clearAndSetSemantics { },
             )
             if (index == segments.lastIndex) {
                 Text(

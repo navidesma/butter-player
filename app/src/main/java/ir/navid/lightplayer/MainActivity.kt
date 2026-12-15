@@ -10,7 +10,6 @@ import android.content.pm.PackageInstaller
 import android.content.res.Configuration
 import android.media.MediaCodecList
 import android.net.Uri
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,7 +17,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -305,24 +303,14 @@ private enum class AppScreen { LIBRARY, SETTINGS, PLAYER }
 
 /**
  * The unanimated length of the open/close handoff between the library and the player. Short on
- * purpose: it only softens the switch, never delays it.
+ * purpose: it only softens the switch, never delays it. Never scaled here by hand: Compose's
+ * `Animatable` already scales every animation by the system's animator duration scale (the
+ * window's recomposer carries it, and 0 makes an animation land on its first frame), so the
+ * handoff slows and speeds along with every other animator on the device — including the
+ * instant cut at 0, and including a scale the user changes while the app runs.
  */
 private const val SCREEN_TRANSITION_MS = 180
 private const val LIBRARY_LAYER_SAVEABLE_KEY = "library-layer"
-
-/**
- * The length the library↔player handoff runs for, following the system's animator duration
- * scale: the developer option slows the handoff along with the rest of the system's animation
- * and switches it off at 0, where the handoff becomes an instant cut.
- */
-private fun Context.screenTransitionDurationMs(): Int = scaledTransitionDurationMs(
-    baseTransitionMs = SCREEN_TRANSITION_MS,
-    animatorScale = Settings.Global.getFloat(
-        contentResolver,
-        Settings.Global.ANIMATOR_DURATION_SCALE,
-        1f,
-    ),
-)
 
 @Composable
 private fun LightPlayerApp(
@@ -627,12 +615,11 @@ private fun LightPlayerApp(
      * the played-out layer leaves composition and disposes, so no second playback or decoder is
      * ever composed for the motion.
      */
-    val transitionDurationMs = remember { context.screenTransitionDurationMs() }
     val libraryLayerAlpha = remember { Animatable(if (targetScreen == AppScreen.PLAYER) 0f else 1f) }
-    LaunchedEffect(targetScreen, transitionDurationMs) {
+    LaunchedEffect(targetScreen) {
         libraryLayerAlpha.animateTo(
             targetValue = if (targetScreen == AppScreen.PLAYER) 0f else 1f,
-            animationSpec = if (transitionDurationMs <= 0) snap() else tween(durationMillis = transitionDurationMs),
+            animationSpec = tween(durationMillis = SCREEN_TRANSITION_MS),
         )
     }
     val libraryLayerModifier = if (libraryLayerAlpha.value < 1f) {
