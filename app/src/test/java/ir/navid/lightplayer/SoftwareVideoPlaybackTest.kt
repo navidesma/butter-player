@@ -169,11 +169,23 @@ class SoftwareVideoPlaybackTest {
             ),
         )
 
-        assertEquals(MimeTypes.VIDEO_H265, tracks.unsupportedVideoFormat()?.sampleMimeType)
-        assertNull(Tracks.EMPTY.unsupportedVideoFormat())
+        assertEquals(MimeTypes.VIDEO_H265, tracks.unsupportedVideoFormat { false }?.sampleMimeType)
+        assertNull(Tracks.EMPTY.unsupportedVideoFormat { false })
         assertNull(
-            Tracks(listOf(group(MimeTypes.VIDEO_H264, C.FORMAT_HANDLED, selected = true))).unsupportedVideoFormat(),
+            Tracks(tracks.groups + group(MimeTypes.VIDEO_H264, C.FORMAT_HANDLED, selected = true))
+                .unsupportedVideoFormat { false },
         )
+    }
+
+    @Test
+    fun selectedVideoBeyondAdvertisedLimitsRequiresFunctionalDecoderSupport() {
+        val tracks = Tracks(listOf(group(MimeTypes.VIDEO_H265, C.FORMAT_EXCEEDS_CAPABILITIES, selected = true)))
+
+        assertNull(tracks.unsupportedVideoFormat { true })
+        assertEquals(MimeTypes.VIDEO_H265, tracks.unsupportedVideoFormat { false }?.sampleMimeType)
+
+        val unselected = Tracks(listOf(group(MimeTypes.VIDEO_H265, C.FORMAT_EXCEEDS_CAPABILITIES)))
+        assertEquals(MimeTypes.VIDEO_H265, unselected.unsupportedVideoFormat { true }?.sampleMimeType)
     }
 
     @Test

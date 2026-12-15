@@ -88,9 +88,10 @@ internal class PlaybackController private constructor(private val appContext: Co
     private val diagnostics = PlaybackDiagnostics()
     private val sessionPlaybackBlocker = SessionPlaybackBlocker()
     private val decoderPolicy = VideoDecoderPolicy()
+    private val videoDecoderSelector = VideoDecoderSelector(decoderPolicy)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    val player: ExoPlayer = buildExoPlayer(appContext, decoderPolicy)
+    val player: ExoPlayer = buildExoPlayer(appContext, videoDecoderSelector)
     val mediaSession: MediaSession = MediaSession.Builder(
         appContext,
         buildSessionPlayer(player, sessionPlaybackBlocker),
@@ -497,7 +498,11 @@ internal class PlaybackController private constructor(private val appContext: Co
                     registry = platformVideoDecoderRegistry,
                 )
                 if (offer == null) {
-                    playbackError = NO_VIDEO_DECODER_MESSAGE
+                    playbackError = if (hardwareMessage == UNSUPPORTED_HARDWARE_VIDEO_MESSAGE) {
+                        NO_VIDEO_DECODER_MESSAGE
+                    } else {
+                        hardwareMessage
+                    }
                 } else {
                     softwarePlaybackOffer = offer
                 }
@@ -667,7 +672,11 @@ internal class PlaybackController private constructor(private val appContext: Co
         }
 
         override fun onTracksChanged(tracks: Tracks) {
-            val unsupportedVideoFormat = tracks.unsupportedVideoFormat()
+            val unsupportedVideoFormat = if (audioOnlyBackgroundMode) null else {
+                tracks.unsupportedVideoFormat { format ->
+                    videoDecoderSelector.canTryBeyondAdvertisedLimits(appContext, format)
+                }
+            }
             if (unsupportedVideoFormat != null) {
                 handleVideoDecodingFailure(
                     videoFormat = unsupportedVideoFormat,
@@ -798,10 +807,10 @@ internal class PlaybackController private constructor(private val appContext: Co
  * unstable API surface, so the opt-in is accepted for this builder only.
  */
 @OptIn(markerClass = [UnstableApi::class])
-private fun buildExoPlayer(context: Context, decoderPolicy: VideoDecoderPolicy): ExoPlayer =
+private fun buildExoPlayer(context: Context, videoDecoderSelector: VideoDecoderSelector): ExoPlayer =
     ExoPlayer.Builder(context)
         .setRenderersFactory(
-            VideoDecoderFallbackRenderersFactory(context, VideoDecoderSelector(decoderPolicy)),
+            VideoDecoderFallbackRenderersFactory(context, videoDecoderSelector),
         )
         .build()
         .apply {

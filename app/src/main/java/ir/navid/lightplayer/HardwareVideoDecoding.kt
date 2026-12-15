@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import java.util.ArrayList
@@ -166,18 +167,40 @@ internal class VideoDecoderFallbackRenderersFactory(
     }
 }
 
-// Media3 can otherwise play the audio alone when no video renderer supports the file.
-internal fun Tracks.hasUnsupportedVideo(): Boolean =
-    containsType(C.TRACK_TYPE_VIDEO) && !isTypeSupported(C.TRACK_TYPE_VIDEO)
-
-/** The failed video track's format requirements, or null when every video track is supported. */
-internal fun Tracks.unsupportedVideoFormat(): VideoFormatRequirements? =
-    groups.firstNotNullOfOrNull { group ->
-        if (group.type != C.TRACK_TYPE_VIDEO) return@firstNotNullOfOrNull null
-        (0 until group.length)
-            .firstOrNull { trackIndex -> !group.isTrackSupported(trackIndex) }
-            ?.let { trackIndex -> group.getTrackFormat(trackIndex).toVideoFormatRequirements() }
+/** Returns the failed selection, or the first video format when Media3 selected no video. */
+@OptIn(markerClass = [UnstableApi::class])
+internal fun Tracks.unsupportedVideoFormat(
+    canTryBeyondAdvertisedLimits: (Format) -> Boolean,
+): VideoFormatRequirements? {
+    var firstVideo: Format? = null
+    for (group in groups) {
+        if (group.type != C.TRACK_TYPE_VIDEO) continue
+        for (index in 0 until group.length) {
+            val format = group.getTrackFormat(index)
+            if (firstVideo == null) firstVideo = format
+            if (!group.isTrackSelected(index)) continue
+            when (group.getTrackSupport(index)) {
+                C.FORMAT_HANDLED -> Unit
+                C.FORMAT_EXCEEDS_CAPABILITIES -> {
+                    if (!canTryBeyondAdvertisedLimits(format)) return format.toVideoFormatRequirements()
+                }
+                else -> return format.toVideoFormatRequirements()
+            }
+        }
     }
+    return if (isTypeSelected(C.TRACK_TYPE_VIDEO)) null else firstVideo?.toVideoFormatRequirements()
+}
+
+@OptIn(markerClass = [UnstableApi::class])
+internal fun VideoDecoderSelector.canTryBeyondAdvertisedLimits(context: Context, format: Format): Boolean {
+    if (format.sampleMimeType == null) return false
+    return try {
+        MediaCodecUtil.getDecoderInfosSoftMatch(this, format, format.drmInitData != null, false)
+            .any { it.isFormatFunctionallySupported(context, format) }
+    } catch (_: MediaCodecUtil.DecoderQueryException) {
+        false
+    }
+}
 
 @OptIn(markerClass = [UnstableApi::class])
 internal fun Format.toVideoFormatRequirements(): VideoFormatRequirements {

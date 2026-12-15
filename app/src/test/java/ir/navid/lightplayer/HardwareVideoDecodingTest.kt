@@ -9,6 +9,8 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -65,14 +67,14 @@ class HardwareVideoDecodingTest {
             ),
         )
 
-        assertTrue(tracks.hasUnsupportedVideo())
+        assertNotNull(tracks.unsupportedVideoFormat { false })
     }
 
     @Test
-    fun videoExceedingHardwareCapabilitiesIsRejected() {
+    fun unselectedVideoExceedingHardwareCapabilitiesCannotPlayAudioAlone() {
         val tracks = Tracks(listOf(group(MimeTypes.VIDEO_H265, C.FORMAT_EXCEEDS_CAPABILITIES)))
 
-        assertTrue(tracks.hasUnsupportedVideo())
+        assertNotNull(tracks.unsupportedVideoFormat { true })
     }
 
     @Test
@@ -84,15 +86,15 @@ class HardwareVideoDecodingTest {
             ),
         )
 
-        assertFalse(tracks.hasUnsupportedVideo())
+        assertNull(tracks.unsupportedVideoFormat { false })
     }
 
     @Test
     fun emptyTracksAndAudioOnlyDoNotProduceHardwareVideoErrors() {
         val audioOnly = Tracks(listOf(group(MimeTypes.AUDIO_AAC, C.FORMAT_HANDLED, selected = true)))
 
-        assertFalse(Tracks.EMPTY.hasUnsupportedVideo())
-        assertFalse(audioOnly.hasUnsupportedVideo())
+        assertNull(Tracks.EMPTY.unsupportedVideoFormat { false })
+        assertNull(audioOnly.unsupportedVideoFormat { false })
     }
 
     @Test
