@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.Window
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,6 +33,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -53,7 +56,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -600,6 +606,9 @@ internal fun PlayerScreen(
         onRotateTo(target)
     }
 
+    // Android Back closes the track sheet before it leaves the player for the library.
+    BackHandler(enabled = isTrackSheetVisible) { isTrackSheetVisible = false }
+
     Box(modifier = Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned { overlayHeightPx = it.size.height }) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -981,8 +990,17 @@ private fun PlayerControls(
             }
             FilledTonalButton(
                 onClick = onOpenLibrary,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    contentDescription = "Back to library"
+                },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_back_to_library),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
                 Text("Library", style = MaterialTheme.typography.labelLarge)
             }
         }

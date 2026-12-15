@@ -10,12 +10,17 @@ import android.content.pm.PackageInstaller
 import android.content.res.Configuration
 import android.media.MediaCodecList
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -29,8 +34,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -292,6 +299,29 @@ private val ACCEPTED_SUBTITLE_MIME_TYPES = arrayOf(
     "text/x-ssa",
     "text/*",
     "application/octet-stream",
+)
+
+private enum class AppScreen { LIBRARY, SETTINGS, PLAYER }
+
+/**
+ * The unanimated length of the open/close handoff between the library and the player. Short on
+ * purpose: it only softens the switch, never delays it.
+ */
+private const val SCREEN_TRANSITION_MS = 180
+private const val LIBRARY_LAYER_SAVEABLE_KEY = "library-layer"
+
+/**
+ * The length the library↔player handoff runs for, following the system's animator duration
+ * scale: the developer option slows the handoff along with the rest of the system's animation
+ * and switches it off at 0, where the handoff becomes an instant cut.
+ */
+private fun Context.screenTransitionDurationMs(): Int = scaledTransitionDurationMs(
+    baseTransitionMs = SCREEN_TRANSITION_MS,
+    animatorScale = Settings.Global.getFloat(
+        contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f,
+    ),
 )
 
 @Composable
@@ -562,101 +592,159 @@ private fun LightPlayerApp(
         isLibraryLoading = false
     }
 
-    BackHandler {
+    BackHandler(
+        // Android Back works from the outside in: an open surface or the player is consumed
+        // first, then the parent folder of the library. At the library root nothing of the app's
+        // owns the press, so Back is left to Android and leaves the app.
+        enabled = isAndroidBackConsumedByLibrary(
+            isSettingsOpen = showSettings,
+            isPlayerOpen = controller.selectedUriString != null,
+            currentFolderPath = currentLibraryFolderPath,
+        ),
+    ) {
         when {
             showSettings -> showSettings = false
             controller.selectedUriString != null -> leavePlayer()
+            else -> selectLibraryFolder(parentFolderPath(currentLibraryFolderPath))
         }
     }
 
+    /**
+     * The screen the app is in derives from the settings sheet and the controller's selection, so
+     * a tap on a row, a handoff, or closing playback flips it in the same frame the user acts.
+     */
+    val targetScreen = when {
+        showSettings -> AppScreen.SETTINGS
+        controller.selectedUriString != null -> AppScreen.PLAYER
+        else -> AppScreen.LIBRARY
+    }
+    /**
+     * The handoff between the library and the player is a short crossfade that only the library
+     * layer carries. The player layer is never alpha-animated — fading the video surface together
+     * with its controls is what flickers — so it composes the moment the user asks for a video,
+     * starts decoding without waiting for the fade, and stays composed under the library that
+     * fades back in, which keeps the last frame visible through the close. When the fade lands
+     * the played-out layer leaves composition and disposes, so no second playback or decoder is
+     * ever composed for the motion.
+     */
+    val transitionDurationMs = remember { context.screenTransitionDurationMs() }
+    val libraryLayerAlpha = remember { Animatable(if (targetScreen == AppScreen.PLAYER) 0f else 1f) }
+    LaunchedEffect(targetScreen, transitionDurationMs) {
+        libraryLayerAlpha.animateTo(
+            targetValue = if (targetScreen == AppScreen.PLAYER) 0f else 1f,
+            animationSpec = if (transitionDurationMs <= 0) snap() else tween(durationMillis = transitionDurationMs),
+        )
+    }
+    val libraryLayerModifier = if (libraryLayerAlpha.value < 1f) {
+        Modifier.fillMaxSize().alpha(libraryLayerAlpha.value)
+    } else {
+        Modifier.fillMaxSize()
+    }
+    val isPlayerLayerComposed = targetScreen == AppScreen.PLAYER || libraryLayerAlpha.value < 1f
+    val isLibraryLayerComposed = targetScreen != AppScreen.PLAYER || libraryLayerAlpha.value > 0f
+    /**
+     * Holds the library's search query, sort choice, and list scroll across every visit to the
+     * player and back: the layer leaves composition while playback runs, so its saveable state is
+     * kept here and restored exactly — including a scroll position whose row no longer exists,
+     * which the list clamps to the rows that do.
+     */
+    val libraryStateHolder = rememberSaveableStateHolder()
+
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        when {
-            showSettings -> SettingsScreen(
-                miniPlayerEnabled = settings.miniPlayerEnabled,
-                backgroundPlaybackEnabled = settings.backgroundPlaybackEnabled,
-                onMiniPlayerEnabledChange = settings::updateMiniPlayerEnabled,
-                onBackgroundPlaybackEnabledChange = settings::updateBackgroundPlaybackEnabled,
-                updateState = updateController.state,
-                canOpenReleasesPage = updateController.canOpenReleasesPage,
-                onCheckForUpdates = updateController::checkForUpdates,
-                onDownloadUpdate = updateController::downloadUpdate,
-                onCancelDownload = updateController::cancelDownload,
-                onInstallUpdate = updateController::installUpdate,
-                onOpenReleasesPage = updateController::openReleasesPage,
-            )
-
-            controller.selectedUriString == null -> LibraryScreen(
-                videos = libraryVideos,
-                mostRecent = mostRecentProgress,
-                isLoading = isLibraryLoading,
-                hasVideoAccess = hasVideoAccess,
-                currentFolderPath = currentLibraryFolderPath,
-                message = libraryMessage,
-                onRequestVideoAccess = { requestVideoAccess.launch(videoLibraryPermission()) },
-                onRefresh = {
-                    libraryMessage = null
-                    libraryRefreshVersion += 1
-                },
-                onOpenVideo = { openVideo.launch(ACCEPTED_VIDEO_MIME_TYPES) },
-                onOpenSettings = { showSettings = true },
-                onOpenFolder = ::selectLibraryFolder,
-                onOpenParentFolder = {
-                    selectLibraryFolder(currentLibraryFolderPath.substringBeforeLast('/', missingDelimiterValue = ""))
-                },
-                onSelectVideo = { uriString, displayName -> selectVideo(uriString, displayName) },
-            )
-
-            else -> PlayerScreen(
-                player = controller.player,
-                fileName = controller.selectedName.orEmpty(),
-                playbackError = controller.playbackError,
-                softwareDecodingActive = controller.softwareDecodingActive,
-                softwarePlaybackOffer = controller.softwarePlaybackOffer,
-                onPlayOnceWithSoftwareDecoding = controller::playOnceWithSoftwareDecoding,
-                onDismissSoftwarePlayback = controller::dismissSoftwarePlayback,
-                tracksVersion = controller.tracksVersion,
-                onSystemBarsVisible = onSystemBarsVisible,
-                onOpenLibrary = ::leavePlayer,
-                playerOrientation = playerOrientation,
-                onRotateTo = { target -> playerOrientationName = target.name },
-                resumeStartOverRequestId = controller.resumeStartOverRequestId,
-                onStartOver = controller::startOver,
-                externalSubtitleName = controller.externalSubtitleName,
-                hasSubtitleFolder = subtitleFolderUriString != null,
-                onPickExternalSubtitle = { pickExternalSubtitle.launch(ACCEPTED_SUBTITLE_MIME_TYPES) },
-                onChooseSubtitleFolder = { chooseSubtitleFolder.launch(null) },
-                onClearExternalSubtitle = {
-                    if (controller.externalSubtitleName != null) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (isPlayerLayerComposed) {
+                PlayerScreen(
+                    player = controller.player,
+                    fileName = controller.selectedName.orEmpty(),
+                    playbackError = controller.playbackError,
+                    softwareDecodingActive = controller.softwareDecodingActive,
+                    softwarePlaybackOffer = controller.softwarePlaybackOffer,
+                    onPlayOnceWithSoftwareDecoding = controller::playOnceWithSoftwareDecoding,
+                    onDismissSoftwarePlayback = controller::dismissSoftwarePlayback,
+                    tracksVersion = controller.tracksVersion,
+                    onSystemBarsVisible = onSystemBarsVisible,
+                    onOpenLibrary = ::leavePlayer,
+                    playerOrientation = playerOrientation,
+                    onRotateTo = { target -> playerOrientationName = target.name },
+                    resumeStartOverRequestId = controller.resumeStartOverRequestId,
+                    onStartOver = controller::startOver,
+                    externalSubtitleName = controller.externalSubtitleName,
+                    hasSubtitleFolder = subtitleFolderUriString != null,
+                    onPickExternalSubtitle = { pickExternalSubtitle.launch(ACCEPTED_SUBTITLE_MIME_TYPES) },
+                    onChooseSubtitleFolder = { chooseSubtitleFolder.launch(null) },
+                    onClearExternalSubtitle = {
+                        if (controller.externalSubtitleName != null) {
+                            controller.updateTrackPreferences { preferences ->
+                                preferences.copy(
+                                    subtitleTrackKey = null,
+                                    subtitlesDisabled = false,
+                                    externalSubtitleUri = null,
+                                    externalSubtitleName = null,
+                                )
+                            }
+                            controller.reloadWithExternalSubtitle(null, controller.player.currentPosition)
+                        }
+                    },
+                    onTrackSelected = { trackType, trackKey ->
                         controller.updateTrackPreferences { preferences ->
-                            preferences.copy(
-                                subtitleTrackKey = null,
-                                subtitlesDisabled = false,
-                                externalSubtitleUri = null,
-                                externalSubtitleName = null,
+                            when (trackType) {
+                                C.TRACK_TYPE_AUDIO -> preferences.copy(audioTrackKey = trackKey)
+                                C.TRACK_TYPE_TEXT -> preferences.copy(
+                                    subtitleTrackKey = trackKey,
+                                    subtitlesDisabled = false,
+                                )
+                                else -> preferences
+                            }
+                        }
+                    },
+                    onSubtitlesDisabled = {
+                        controller.updateTrackPreferences { preferences ->
+                            preferences.copy(subtitleTrackKey = null, subtitlesDisabled = true)
+                        }
+                    },
+                    isInPictureInPicture = isInPictureInPicture,
+                )
+            }
+
+            if (isLibraryLayerComposed) {
+                Box(modifier = libraryLayerModifier) {
+                    libraryStateHolder.SaveableStateProvider(LIBRARY_LAYER_SAVEABLE_KEY) {
+                        when {
+                            showSettings -> SettingsScreen(
+                                miniPlayerEnabled = settings.miniPlayerEnabled,
+                                backgroundPlaybackEnabled = settings.backgroundPlaybackEnabled,
+                                onMiniPlayerEnabledChange = settings::updateMiniPlayerEnabled,
+                                onBackgroundPlaybackEnabledChange = settings::updateBackgroundPlaybackEnabled,
+                                updateState = updateController.state,
+                                canOpenReleasesPage = updateController.canOpenReleasesPage,
+                                onCheckForUpdates = updateController::checkForUpdates,
+                                onDownloadUpdate = updateController::downloadUpdate,
+                                onCancelDownload = updateController::cancelDownload,
+                                onInstallUpdate = updateController::installUpdate,
+                                onOpenReleasesPage = updateController::openReleasesPage,
+                            )
+
+                            else -> LibraryScreen(
+                                videos = libraryVideos,
+                                mostRecent = mostRecentProgress,
+                                isLoading = isLibraryLoading,
+                                hasVideoAccess = hasVideoAccess,
+                                currentFolderPath = currentLibraryFolderPath,
+                                message = libraryMessage,
+                                onRequestVideoAccess = { requestVideoAccess.launch(videoLibraryPermission()) },
+                                onRefresh = {
+                                    libraryMessage = null
+                                    libraryRefreshVersion += 1
+                                },
+                                onOpenVideo = { openVideo.launch(ACCEPTED_VIDEO_MIME_TYPES) },
+                                onOpenSettings = { showSettings = true },
+                                onOpenFolder = ::selectLibraryFolder,
+                                onSelectVideo = { uriString, displayName -> selectVideo(uriString, displayName) },
                             )
                         }
-                        controller.reloadWithExternalSubtitle(null, controller.player.currentPosition)
                     }
-                },
-                onTrackSelected = { trackType, trackKey ->
-                    controller.updateTrackPreferences { preferences ->
-                        when (trackType) {
-                            C.TRACK_TYPE_AUDIO -> preferences.copy(audioTrackKey = trackKey)
-                            C.TRACK_TYPE_TEXT -> preferences.copy(
-                                subtitleTrackKey = trackKey,
-                                subtitlesDisabled = false,
-                            )
-                            else -> preferences
-                        }
-                    }
-                },
-                onSubtitlesDisabled = {
-                    controller.updateTrackPreferences { preferences ->
-                        preferences.copy(subtitleTrackKey = null, subtitlesDisabled = true)
-                    }
-                },
-                isInPictureInPicture = isInPictureInPicture,
-            )
+                }
+            }
         }
     }
 }

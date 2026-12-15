@@ -7,12 +7,18 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +30,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -36,6 +45,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -130,7 +140,6 @@ fun LibraryScreen(
     onRefresh: () -> Unit,
     onOpenVideo: () -> Unit,
     onOpenFolder: (String) -> Unit,
-    onOpenParentFolder: () -> Unit,
     onSelectVideo: (uriString: String, displayName: String) -> Unit,
     onOpenSettings: () -> Unit,
     message: String?,
@@ -163,6 +172,12 @@ fun LibraryScreen(
             LibrarySort.DURATION -> filteredVideos.sortedByDescending { it.durationMs }
         }
     }
+    // The list state lives here rather than on the LazyColumn's default: this level is the one
+    // whose saveable state actually survives the library layer leaving composition during a
+    // player visit, so the scroll position restores alongside the query and the sort choice.
+    // The default state is created inside LibraryList, which only composes once the post-return
+    // MediaStore re-query finishes, and comes back at the top of the list every time.
+    val listState = rememberLazyListState()
 
     Column(
         modifier = Modifier
@@ -171,45 +186,31 @@ fun LibraryScreen(
             .navigationBarsPadding()
             .padding(horizontal = 24.dp, vertical = 20.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("Library", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (hasVideoAccess && visibleVideos.isNotEmpty()) {
-                    Box {
-                        TextButton(onClick = { isSortMenuVisible = true }) {
-                            Text("Sort: ${selectedSort.label}")
-                        }
-                        DropdownMenu(
-                            expanded = isSortMenuVisible,
-                            onDismissRequest = { isSortMenuVisible = false },
-                        ) {
-                            LibrarySort.values().forEach { sort ->
-                                DropdownMenuItem(
-                                    text = { Text(if (sort == selectedSort) "• ${sort.label}" else sort.label) },
-                                    onClick = {
-                                        selectedSortName = sort.name
-                                        isSortMenuVisible = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-                TextButton(onClick = onRefresh) {
-                    Text("Refresh")
-                }
-                TextButton(onClick = onOpenVideo) {
-                    Text("Open video")
-                }
-                TextButton(onClick = onOpenSettings) {
-                    Text("Settings")
-                }
-            }
-        }
+        // Android Back closes the sort menu before it steps a folder up or leaves the app.
+        BackHandler(enabled = isSortMenuVisible) { isSortMenuVisible = false }
+
+        LibraryHeader(
+            showsSortControl = hasVideoAccess && visibleVideos.isNotEmpty(),
+            selectedSort = selectedSort,
+            isSortMenuVisible = isSortMenuVisible,
+            onSortMenuVisibilityChange = { isSortMenuVisible = it },
+            onSortSelected = { sort ->
+                selectedSortName = sort.name
+                isSortMenuVisible = false
+            },
+            onRefresh = onRefresh,
+            onOpenVideo = onOpenVideo,
+            onOpenSettings = onOpenSettings,
+        )
+
+        FolderBreadcrumbs(
+            currentFolderPath = currentFolderPath,
+            onOpenFolder = { path ->
+                searchQuery = ""
+                onOpenFolder(path)
+            },
+            modifier = Modifier.padding(top = 8.dp),
+        )
 
         if (hasVideoAccess && visibleVideos.isNotEmpty()) {
             OutlinedTextField(
@@ -244,20 +245,16 @@ fun LibraryScreen(
             !hasVideoAccess && mostRecent == null -> LibraryPermissionState(onRequestVideoAccess)
             videos.isEmpty() && mostRecent == null -> EmptyLibrary()
             else -> LibraryList(
-                currentFolderPath = currentFolderPath,
                 childFolders = childFolders,
                 videos = sortedVideos,
                 mostRecent = filteredMostRecent,
                 hasVideoAccess = hasVideoAccess,
                 isFiltering = isFiltering,
+                listState = listState,
                 onRequestVideoAccess = onRequestVideoAccess,
                 onOpenFolder = { path ->
                     searchQuery = ""
                     onOpenFolder(path)
-                },
-                onOpenParentFolder = {
-                    searchQuery = ""
-                    onOpenParentFolder()
                 },
                 onSelectVideo = onSelectVideo,
             )
@@ -269,6 +266,149 @@ fun LibraryScreen(
 private fun LoadingLibrary() {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator()
+    }
+}
+
+/**
+ * The library's header row. While the window is wide enough the title and its actions share one
+ * row; on a narrow window the actions move to their own row and wrap, so every header control
+ * stays reachable without the row overflowing.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibraryHeader(
+    showsSortControl: Boolean,
+    selectedSort: LibrarySort,
+    isSortMenuVisible: Boolean,
+    onSortMenuVisibilityChange: (Boolean) -> Unit,
+    onSortSelected: (LibrarySort) -> Unit,
+    onRefresh: () -> Unit,
+    onOpenVideo: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val title = @Composable {
+        Text("Library", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+    }
+    val actions = @Composable {
+        if (showsSortControl) {
+            SortControl(
+                selectedSort = selectedSort,
+                isSortMenuVisible = isSortMenuVisible,
+                onSortMenuVisibilityChange = onSortMenuVisibilityChange,
+                onSortSelected = onSortSelected,
+            )
+        }
+        TextButton(onClick = onRefresh) { Text("Refresh") }
+        TextButton(onClick = onOpenVideo) { Text("Open video") }
+        TextButton(onClick = onOpenSettings) { Text("Settings") }
+    }
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        if (maxWidth >= COMPACT_HEADER_MAX_WIDTH) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                title()
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions() }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                title()
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) { actions() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SortControl(
+    selectedSort: LibrarySort,
+    isSortMenuVisible: Boolean,
+    onSortMenuVisibilityChange: (Boolean) -> Unit,
+    onSortSelected: (LibrarySort) -> Unit,
+) {
+    Box {
+        TextButton(onClick = { onSortMenuVisibilityChange(true) }) {
+            Text("Sort: ${selectedSort.label}")
+        }
+        DropdownMenu(
+            expanded = isSortMenuVisible,
+            onDismissRequest = { onSortMenuVisibilityChange(false) },
+        ) {
+            LibrarySort.values().forEach { sort ->
+                DropdownMenuItem(
+                    text = { Text(if (sort == selectedSort) "â€¢ ${sort.label}" else sort.label) },
+                    onClick = { onSortSelected(sort) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The header's one-line folder path: every ancestor of the current folder is a direct, tappable
+ * step back — the library root included — and the current folder is the final crumb. The row
+ * scrolls horizontally so a deep path keeps one line, and it follows the path to its end so the
+ * folder the user is standing on stays in view.
+ */
+@Composable
+private fun FolderBreadcrumbs(
+    currentFolderPath: String,
+    onOpenFolder: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val segments = folderPathSegments(currentFolderPath)
+    if (segments.isEmpty()) return
+    val scrollState = rememberScrollState()
+    // The row follows its path to the end whenever the folder changes or the path measures longer
+    // for the first time, so the crumb the user is standing on is the one in view rather than the
+    // root the row opens at. Instant rather than animated: the row moves with the user's step.
+    LaunchedEffect(currentFolderPath, scrollState.maxValue) {
+        scrollState.scrollTo(scrollState.maxValue)
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(scrollState),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Crumb(label = "Library", onClick = { onOpenFolder("") })
+        segments.forEachIndexed { index, segment ->
+            Text(
+                text = "/",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            if (index == segments.lastIndex) {
+                Text(
+                    text = segment,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 2.dp),
+                )
+            } else {
+                Crumb(
+                    label = segment,
+                    onClick = { onOpenFolder(segments.take(index + 1).joinToString("/")) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Crumb(label: String, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
@@ -304,34 +444,21 @@ private fun EmptyLibrary() {
 
 @Composable
 private fun LibraryList(
-    currentFolderPath: String,
     childFolders: List<LibraryFolder>,
     videos: List<LibraryVideo>,
     mostRecent: PlaybackProgress?,
     hasVideoAccess: Boolean,
     isFiltering: Boolean,
+    listState: LazyListState,
     onRequestVideoAccess: () -> Unit,
     onOpenFolder: (String) -> Unit,
-    onOpenParentFolder: () -> Unit,
     onSelectVideo: (uriString: String, displayName: String) -> Unit,
 ) {
     val context = LocalContext.current
     val thumbnailLoader = remember(context.applicationContext) {
         VideoThumbnailLoader(context.applicationContext)
     }
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
-        if (currentFolderPath.isNotEmpty()) {
-            item {
-                TextButton(onClick = onOpenParentFolder) {
-                    Text("Up")
-                }
-                Text(
-                    currentFolderPath.substringAfterLast('/'),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-        }
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
         if (isFiltering && videos.isEmpty()) {
             item {
                 Spacer(modifier = Modifier.height(24.dp))
@@ -488,11 +615,11 @@ private fun playbackFraction(progress: PlaybackProgress): Float =
 private fun progressPercent(progress: PlaybackProgress): Int = (playbackFraction(progress) * 100).toInt()
 
 private fun List<LibraryVideo>.childFoldersAt(currentFolderPath: String): List<LibraryFolder> {
-    val currentSegments = currentFolderPath.pathSegments()
+    val currentSegments = folderPathSegments(currentFolderPath)
     val videoCountsByFolder = linkedMapOf<List<String>, Int>()
 
     forEach { video ->
-        val segments = video.relativePath.pathSegments()
+        val segments = folderPathSegments(video.relativePath)
         if (segments.size <= currentSegments.size || !segments.hasPrefix(currentSegments)) return@forEach
 
         val childSegments = segments.take(currentSegments.size + 1)
@@ -509,9 +636,6 @@ private fun List<LibraryVideo>.childFoldersAt(currentFolderPath: String): List<L
         }
         .sortedBy { it.displayName.lowercase(Locale.ROOT) }
 }
-
-private fun String.pathSegments(): List<String> =
-    trim('/').split('/').filter { it.isNotBlank() }
 
 private fun List<String>.hasPrefix(prefix: List<String>): Boolean =
     prefix.indices.all { index -> get(index) == prefix[index] }
