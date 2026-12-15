@@ -145,7 +145,7 @@ internal class PlaybackService : Service() {
         ).build()
 
         return Notification.Builder(this, PLAYBACK_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(R.drawable.ic_playback_notification)
             .setContentTitle(title)
             .setContentText(getString(R.string.app_name))
             .setContentIntent(contentIntent)
