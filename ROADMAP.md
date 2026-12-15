@@ -73,7 +73,7 @@ it should be simple elegant, we can use as many android defaults as we want we d
 
 9. **Integrated Android quality pass.** Run one consolidated quality gate over the whole app: hold the zero-error, zero-`NewApi` lint baseline, complete an accessibility audit (touch targets, content labels, contrast, TalkBack), re-run the Persian/RTL and interface-locale-pin checks, verify large-screen compat mode and resize/fold behavior under the restricted-resizability opt-out, check ANR and strict-mode health plus startup and scroll performance, and re-run the milestone regression corpus end to end on both emulators before the physical devices pick it up.
 
-   **Status:** not started. It starts next from its own worktree off the shared baseline, now that the Milestones 6, 7, and 8 work are all integrated, so one consolidated gate covers the restructured navigation; physical verification is deferred.
+   **Status:** the integrated build passed the unit, lint, and APK gates. Android 10 and 16 emulator runs covered accessibility semantics, TalkBack responsiveness, playback during window resizing, and representative MP4/MKV playback and rejection. The Persian-locale probe verified English/LTR interface layout, Persian filenames, embedded Persian subtitles, and timeline direction. See `README.md` for measured performance and remaining verification gaps. Physical verification is deferred.
 
 ## Publication decisions for the public repository
 

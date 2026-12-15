@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -1001,7 +1002,14 @@ private fun PlayerControls(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Library", style = MaterialTheme.typography.labelLarge)
+                // The visible "Library" label is a duplicate of the control's accessibility label
+                // ("Back to library"): TalkBack merges the button's subtree, so an unlabeled text
+                // child here would make it announce both.
+                Text(
+                    "Library",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.clearAndSetSemantics { },
+                )
             }
         }
         // The video area between the top row and the bottom controls. Only persistent content

@@ -37,6 +37,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
@@ -254,7 +255,10 @@ internal fun PlayerTimeline(
                             0,
                         )
                     }
-                    .onGloballyPositioned { timestampWidthPx = it.size.width },
+                    .onGloballyPositioned { timestampWidthPx = it.size.width }
+                    // The bar's stateDescription already speaks the position; without this the
+                    // merged SeekBar would announce the same timestamp twice while scrubbing.
+                    .clearAndSetSemantics { },
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.labelLarge,
             )

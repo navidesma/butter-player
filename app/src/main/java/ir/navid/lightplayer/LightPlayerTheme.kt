@@ -5,11 +5,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val LightPlayerGreen = Color(0xFF097969)
-
 private val LightPlayerColorScheme = darkColorScheme(
-    primary = LightPlayerGreen,
-    onPrimary = Color.White,
+    // A lighter teal keeps primary text readable on dark surfaces.
+    primary = Color(0xFF3CC0A9),
+    onPrimary = Color(0xFF00382F),
     primaryContainer = Color(0xFF064B43),
     onPrimaryContainer = Color(0xFFD6FFF6),
     secondary = Color(0xFF8ED8C8),
