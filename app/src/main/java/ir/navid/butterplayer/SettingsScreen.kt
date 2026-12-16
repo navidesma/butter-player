@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -25,11 +27,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 private const val MEGABYTE_BYTES = 1024.0 * 1024.0
 private const val KILOBYTE_BYTES = 1024.0
+private const val DEVELOPER_WEBSITE = "https://navidesma.com"
 
 /**
  * The app's settings surface: the two playback behaviours that decide what happens when the app
@@ -54,6 +58,9 @@ internal fun SettingsScreen(
     onInstallUpdate: () -> Unit,
     onOpenReleasesPage: () -> Boolean,
 ) {
+    val uriHandler = LocalUriHandler.current
+    var websiteOpenFailed by remember { mutableStateOf(false) }
+
     // The feed check is automatic once per settings visit, and only while no step is in flight:
     // a check state set elsewhere (the fallback after an error, a return from the installer's
     // permission round trip) is never re-checked over itself.
@@ -77,7 +84,9 @@ internal fun SettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp)
-                .widthIn(max = 560.dp),
+                .widthIn(max = 560.dp)
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SettingSwitch(
@@ -102,6 +111,20 @@ internal fun SettingsScreen(
                 onInstallUpdate = onInstallUpdate,
                 onOpenReleasesPage = onOpenReleasesPage,
             )
+        }
+        if (websiteOpenFailed) {
+            Text(
+                text = "No app on the device can open the link.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TextButton(
+            onClick = {
+                websiteOpenFailed = runCatching { uriHandler.openUri(DEVELOPER_WEBSITE) }.isFailure
+            },
+        ) {
+            Text("Navid Esmaeilzadeh")
         }
     }
 }

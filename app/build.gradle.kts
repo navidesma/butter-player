@@ -11,14 +11,8 @@ plugins {
 val releaseSigningFile = providers.gradleProperty("butterplayerSigningProperties").orNull
     ?.let { rootProject.file(it).canonicalFile }
 
-// Machine-local update-fixture configuration, never committed: `local.properties` may define the
-// release feed the updater checks (`butterplayerUpdateApiUrl`, the GitHub `…/releases/latest`
-// URL or a local fixture server) and the human page its manual fallback opens
-// (`butterplayerUpdateReleasesUrl`). Both stay empty in every committed build, which is what
-// leaves the updater honestly "unavailable" until the public repository is rolled out. They
-// feed only the default config — the `release` build type overrides both fields with empty
-// strings, so a fixture left configured on this machine can never be baked into a signed
-// release APK.
+// Debug builds can use machine-local update fixtures. Release builds override both URLs
+// with the production feed so local.properties cannot redirect a signed release.
 val updateSourceProperties = Properties().also { properties ->
     rootProject.file("local.properties").takeIf(File::exists)?.inputStream()?.use(properties::load)
 }
@@ -47,11 +41,9 @@ android {
         applicationId = "ir.navid.butterplayer"
         minSdk = 29
         targetSdk = 36
-        // The committed identity is version 1 / 0.0.0. A build may override both through Gradle
-        // properties (`-PbutterplayerVersionCode=2 -PbutterplayerVersionName=0.0.1`) to produce the
-        // signed update fixtures the updater's validation installs; the defaults never change.
-        versionCode = (project.findProperty("butterplayerVersionCode") as? String ?: "1").toIntOrNull() ?: 1
-        versionName = (project.findProperty("butterplayerVersionName") as? String) ?: "0.0.0"
+        // Version overrides let updater tests build fixtures with newer versions.
+        versionCode = (project.findProperty("butterplayerVersionCode") as? String)?.toIntOrNull() ?: 2
+        versionName = (project.findProperty("butterplayerVersionName") as? String) ?: "1.0.0"
         buildConfigField("String", "UPDATE_API_URL", "\"$updateApiUrl\"")
         buildConfigField("String", "UPDATE_RELEASES_PAGE_URL", "\"$updateReleasesPageUrl\"")
     }
@@ -92,14 +84,14 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = officialSigning
-            // A build-type BuildConfig field overrides the default-config one, so whatever
-            // machine-local fixture `local.properties` defines for the dev build, a signed
-            // release ships an empty feed: its updater states "Updates are unavailable for
-            // this build." instead of pointing at a fixture server that exists only on this
-            // machine. Pointing a release at the public repository is an explicit, reviewed
-            // change to this empty pair, made when that repository is rolled out.
-            buildConfigField("String", "UPDATE_API_URL", "\"\"")
-            buildConfigField("String", "UPDATE_RELEASES_PAGE_URL", "\"\"")
+            buildConfigField(
+                "String", "UPDATE_API_URL",
+                "\"https://api.github.com/repos/navidesma/butter-player/releases/latest\"",
+            )
+            buildConfigField(
+                "String", "UPDATE_RELEASES_PAGE_URL",
+                "\"https://github.com/navidesma/butter-player/releases\"",
+            )
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

@@ -1172,6 +1172,9 @@ private fun PlayerControls(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = fileName,
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
