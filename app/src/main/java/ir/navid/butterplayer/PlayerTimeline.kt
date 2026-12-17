@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -49,9 +50,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val TIMELINE_TOUCH_TARGET_HEIGHT = 56.dp
-private val TIMELINE_TRACK_HEIGHT = 12.dp
+private val TIMELINE_TRACK_HEIGHT = 6.dp
 private val TIMELINE_TRACK_BOTTOM_PADDING = 10.dp
-private val TIMELINE_THUMB_RADIUS = 9.dp
+private val TIMELINE_THUMB_RADIUS = 7.dp
 private val TIMELINE_FOCUS_HALO_RADIUS = 16.dp
 /**
  * The vertical distance the finger must travel above the track for the fine-seeking sensitivity
@@ -182,7 +183,11 @@ internal fun PlayerTimeline(
     var timestampWidthPx by remember { mutableIntStateOf(0) }
     val fraction = (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
     val colorScheme = MaterialTheme.colorScheme
-    val idleTrackColor = colorScheme.onSurface.copy(alpha = if (enabled) 0.24f else 0.12f)
+    val idleTrackColor = if (enabled) {
+        Color.White.copy(alpha = 0.56f).compositeOver(colorScheme.scrim)
+    } else {
+        colorScheme.onSurface.copy(alpha = 0.12f)
+    }
     val playedColor = if (enabled) colorScheme.primary else colorScheme.onSurface.copy(alpha = 0.38f)
 
     Box(
@@ -259,7 +264,7 @@ internal fun PlayerTimeline(
                     // The bar's stateDescription already speaks the position; without this the
                     // merged SeekBar would announce the same timestamp twice while scrubbing.
                     .clearAndSetSemantics { },
-                color = MaterialTheme.colorScheme.onSurface,
+                color = Color.White,
                 style = MaterialTheme.typography.labelLarge,
             )
         }

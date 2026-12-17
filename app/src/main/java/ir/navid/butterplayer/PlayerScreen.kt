@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.Window
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,18 +30,25 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,10 +64,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -112,6 +125,7 @@ const val EXTERNAL_SUBTITLE_TRACK_KEY = "id:external-subtitle"
  * action by a few pixels seeks in either state.
  */
 private val CENTRAL_ACTION_WIDTH = 72.dp
+private val PLAYER_CONTROLS_VERTICAL_PADDING = 16.dp
 
 private data class GestureSeek(val positionMs: Long, val exact: Boolean)
 private val CENTRAL_ACTION_HEIGHT = 56.dp
@@ -1071,14 +1085,61 @@ private fun PlayerControls(
     onCenterRegionPositioned: (centerYPx: Float, regionHeightPx: Float) -> Unit,
 ) {
     val isPlaybackBlocked = playbackError != null || softwarePlaybackOffer != null
+    val statusBars = WindowInsets.statusBars
+    val navigationBars = WindowInsets.navigationBars
+    val colors = MaterialTheme.colorScheme
+    val scrim = colors.scrim
+    val bottomButtonBorder = BorderStroke(1.dp, colors.outline)
+    val bottomButtonColors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSecondaryContainer)
+    var bottomControlsHeight by remember { mutableIntStateOf(0) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .zIndex(1f)
+            .drawWithCache {
+                val statusBarHeight = statusBars.getTop(this).toFloat()
+                val fadeEnd = statusBarHeight + 12.dp.toPx()
+                // Keep the full system inset dark, then fade into the video below it.
+                val protection = Brush.verticalGradient(
+                    colors = listOf(scrim.copy(alpha = 0.8f), Color.Transparent),
+                    startY = statusBarHeight,
+                    endY = fadeEnd,
+                )
+                // Ease into the filename, then deepen the shade behind the timeline and buttons.
+                val fadeLead = 48.dp.toPx()
+                val bottomFadeHeight = fadeLead + bottomControlsHeight +
+                    PLAYER_CONTROLS_VERTICAL_PADDING.toPx() + navigationBars.getBottom(this)
+                val bottomFadeStart = size.height - bottomFadeHeight
+                val filenameStop = fadeLead / bottomFadeHeight
+                val controlsSpan = 1f - filenameStop
+                val bottomFade = Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    (filenameStop * 0.25f) to scrim.copy(alpha = 0.06f),
+                    (filenameStop * 0.60f) to scrim.copy(alpha = 0.31f),
+                    filenameStop to scrim.copy(alpha = 0.60f),
+                    (filenameStop + controlsSpan * 0.32f) to scrim.copy(alpha = 0.75f),
+                    (filenameStop + controlsSpan * 0.70f) to colors.background.copy(alpha = 0.82f),
+                    1f to colors.background.copy(alpha = 0.84f),
+                    startY = bottomFadeStart,
+                    endY = size.height,
+                )
+                onDrawBehind {
+                    if (statusBarHeight > 0f) {
+                        drawRect(protection, size = Size(size.width, fadeEnd))
+                    }
+                    if (bottomControlsHeight > 0) {
+                        drawRect(
+                            brush = bottomFade,
+                            topLeft = Offset(0f, bottomFadeStart),
+                            size = Size(size.width, bottomFadeHeight),
+                        )
+                    }
+                }
+            }
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 20.dp, vertical = PLAYER_CONTROLS_VERTICAL_PADDING),
     ) {
         // The top of the overlay keeps the Software decoding badge above the Library control,
         // both leading, clear of the status bar in every orientation.
@@ -1091,7 +1152,11 @@ private fun PlayerControls(
                 modifier = Modifier.semantics(mergeDescendants = true) {
                     contentDescription = "Back to library"
                 },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = colors.secondaryContainer,
+                    contentColor = colors.onSecondaryContainer,
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_back_to_library),
@@ -1124,15 +1189,32 @@ private fun PlayerControls(
                     )
                 },
         ) {
-            Button(
+            IconButton(
                 onClick = onTogglePlayback,
                 enabled = !isPlaybackBlocked,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(width = CENTRAL_ACTION_WIDTH, height = CENTRAL_ACTION_HEIGHT),
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                colors = IconButtonDefaults.iconButtonColors(
+                    contentColor = colors.onPrimary,
+                    disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
+                ),
             ) {
-                Text(if (isPlaying) "Pause" else "Play")
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(
+                            if (isPlaybackBlocked) scrim.copy(alpha = 0.68f) else colors.primary,
+                            CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
             }
             Column(
                 modifier = Modifier
@@ -1169,31 +1251,47 @@ private fun PlayerControls(
         // The bottom controls stay bottom-anchored as one unit, identical in portrait and
         // landscape: the filename, the wide timeline with its aligned elapsed/total labels, and
         // the grouped Tracks/Rotate row beneath them.
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            modifier = Modifier.onSizeChanged { bottomControlsHeight = it.height },
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(
                 text = fileName,
-                modifier = Modifier
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium,
             )
             if (durationMs > 0L) {
-                PlayerTimeline(
-                    positionMs = playbackPositionMs,
-                    durationMs = durationMs,
-                    enabled = !isPlaybackBlocked,
-                    isScrubbing = isScrubbing,
-                    onScrub = onScrub,
-                    onScrubStarted = onScrubStarted,
-                    onScrubFinished = onScrubFinished,
-                    onScrubCancelled = onScrubCancelled,
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(formatTime(playbackPositionMs), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium)
-                    Text(formatTime(durationMs), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    PlayerTimeline(
+                        positionMs = playbackPositionMs,
+                        durationMs = durationMs,
+                        enabled = !isPlaybackBlocked,
+                        isScrubbing = isScrubbing,
+                        onScrub = onScrub,
+                        onScrubStarted = onScrubStarted,
+                        onScrubFinished = onScrubFinished,
+                        onScrubCancelled = onScrubCancelled,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            formatTime(playbackPositionMs),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        Text(
+                            formatTime(durationMs),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
                 }
             }
             FlowRow(
@@ -1201,9 +1299,11 @@ private fun PlayerControls(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                FilledTonalButton(
+                OutlinedButton(
                     onClick = { onRotateTo(playerOrientation.toggled()) },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    colors = bottomButtonColors,
+                    border = bottomButtonBorder,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     ButtonLeadingIcon(R.drawable.ic_rotate)
                     Text(
@@ -1214,9 +1314,11 @@ private fun PlayerControls(
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
-                FilledTonalButton(
+                OutlinedButton(
                     onClick = onShowTracks,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    colors = bottomButtonColors,
+                    border = bottomButtonBorder,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     ButtonLeadingIcon(R.drawable.ic_tracks)
                     Text("Tracks", style = MaterialTheme.typography.labelLarge)
