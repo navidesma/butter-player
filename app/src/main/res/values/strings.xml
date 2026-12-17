@@ -3,6 +3,8 @@
     <string name="software_decoding">Software decoding</string>
     <string name="rotate_to_landscape">Rotate to landscape</string>
     <string name="rotate_to_portrait">Rotate to portrait</string>
+    <string name="show_playback_controls">Show playback controls</string>
+    <string name="hide_playback_controls">Hide playback controls</string>
     <string name="notification_channel_playback">Playback</string>
     <string name="notification_channel_playback_description">Controls while audio plays in the background</string>
     <string name="notification_play">Play</string>

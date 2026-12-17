@@ -2,6 +2,7 @@ package ir.navid.butterplayer
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Rect
 import android.media.AudioManager
 import android.os.SystemClock
 import android.view.GestureDetector
@@ -75,6 +76,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -103,6 +105,7 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.util.Locale
@@ -126,6 +129,7 @@ const val EXTERNAL_SUBTITLE_TRACK_KEY = "id:external-subtitle"
  */
 private val CENTRAL_ACTION_WIDTH = 72.dp
 private val PLAYER_CONTROLS_VERTICAL_PADDING = 16.dp
+private val BOTTOM_CONTROLS_FADE_LEAD = 48.dp
 
 private data class GestureSeek(val positionMs: Long, val exact: Boolean)
 private val CENTRAL_ACTION_HEIGHT = 56.dp
@@ -239,7 +243,7 @@ private fun buildPlayerView(
     context: Context,
     player: ExoPlayer,
     gestureListener: PlayerVideoGestureListener,
-): PlayerView = PlayerView(context).apply {
+): SubtitleAwarePlayerView = SubtitleAwarePlayerView(context).apply {
     useController = false
     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
     subtitleView?.setStyle(
@@ -263,6 +267,50 @@ private fun buildPlayerView(
             gestureListener.onDetach()
         }
     })
+}
+
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+private class SubtitleAwarePlayerView(context: Context) : PlayerView(context) {
+    var onToggleControls: (() -> Unit)? = null
+    var subtitleClearancePx: Int = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            updateSubtitlePadding()
+        }
+
+    private val subtitleBounds = Rect()
+    private var subtitlePaddingFraction = SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION
+
+    override fun performClick(): Boolean {
+        val toggle = onToggleControls ?: return super.performClick()
+        super.performClick()
+        toggle()
+        return true
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        updateSubtitlePadding()
+    }
+
+    private fun updateSubtitlePadding() {
+        val subtitles = subtitleView ?: return
+        if (subtitles.height == 0) return
+        subtitleBounds.set(0, 0, subtitles.width, subtitles.height)
+        offsetDescendantRectToMyCoords(subtitles, subtitleBounds)
+        // The fit-mode subtitle view ends at the video edge, which can sit above the fade.
+        val overlapPx = subtitleBounds.bottom - (height - subtitleClearancePx)
+        val padding = (overlapPx.toFloat() / subtitles.height).coerceIn(
+            SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION,
+            // Leave room for multiline subtitles even in a short player window.
+            0.8f,
+        )
+        if (padding != subtitlePaddingFraction) {
+            subtitles.setBottomPaddingFraction(padding)
+            subtitlePaddingFraction = padding
+        }
+    }
 }
 
 @Composable
@@ -343,6 +391,7 @@ internal fun PlayerScreen(
     var controlsCenterYPx by remember { mutableStateOf<Float?>(null) }
     var controlsRegionHeightPx by remember { mutableStateOf<Float?>(null) }
     var overlayHeightPx by remember { mutableIntStateOf(0) }
+    var bottomControlsHeight by remember { mutableIntStateOf(0) }
     val shouldUpdatePlayerPosition by rememberUpdatedState(!isScrubbing && !isSwipeSeeking)
     val isAwaitingSoftwareApproval by rememberUpdatedState(softwarePlaybackOffer != null)
     /**
@@ -424,9 +473,6 @@ internal fun PlayerScreen(
         PlayerVideoGestureListener(
             context = context,
             player = player,
-            onTap = {
-                if (!isAwaitingSoftwareApproval) controlsVisible = !controlsVisible
-            },
             onSeekTap = { offsetMs, sequenceSeekIndex ->
                 // A double-tap seek belongs to the same blocked states as every other seek: the
                 // offer path owns an unprepared player, an error means playback is stopped, and an
@@ -704,6 +750,22 @@ internal fun PlayerScreen(
     // Android Back closes the track sheet before it leaves the player for the library.
     val showTrackSheet = isPlayerActive && !isInPictureInPicture && isTrackSheetVisible
     BackHandler(enabled = showTrackSheet) { isTrackSheetVisible = false }
+    val showPlayerControls = controlsVisible && !isInPictureInPicture
+    val canToggleControls = !isInPictureInPicture && softwarePlaybackOffer == null
+    val toggleControlsLabel = if (canToggleControls) {
+        stringResource(if (showPlayerControls) R.string.hide_playback_controls else R.string.show_playback_controls)
+    } else {
+        null
+    }
+    val navigationBars = WindowInsets.navigationBars
+    val subtitleClearancePx = if (showPlayerControls && bottomControlsHeight > 0) {
+        with(LocalDensity.current) {
+            bottomControlsHeight + navigationBars.getBottom(this) +
+                (PLAYER_CONTROLS_VERTICAL_PADDING + BOTTOM_CONTROLS_FADE_LEAD).roundToPx()
+        }
+    } else {
+        0
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned { overlayHeightPx = it.size.height }) {
         AndroidView(
@@ -714,11 +776,19 @@ internal fun PlayerScreen(
             update = {
                 it.player = player
                 it.setOnTouchListener(videoGestureListener)
+                it.subtitleClearancePx = subtitleClearancePx
+                it.isClickable = canToggleControls
+                it.contentDescription = toggleControlsLabel
+                it.onToggleControls = if (canToggleControls) {
+                    { controlsVisible = !controlsVisible }
+                } else {
+                    null
+                }
             },
         )
         // The picture-in-picture window shows the video alone: Android draws its own controls
         // there, so the app's overlay — controls, chips, sheets — stays out of the small window.
-        if (controlsVisible && !isInPictureInPicture) {
+        if (showPlayerControls) {
             PlayerControls(
                 isPlaying = playWhenReady && playbackState != Player.STATE_ENDED,
                 fileName = fileName,
@@ -786,6 +856,8 @@ internal fun PlayerScreen(
                     controlsCenterYPx = centerYPx
                     controlsRegionHeightPx = regionHeightPx
                 },
+                bottomControlsHeight = { bottomControlsHeight },
+                onBottomControlsSizeChanged = { bottomControlsHeight = it },
             )
         }
         rotationSuggestion?.takeIf { isPlayerActive && !isInPictureInPicture }?.let { suggestion ->
@@ -903,7 +975,6 @@ internal fun PlayerScreen(
 private class PlayerVideoGestureListener(
     context: android.content.Context,
     private val player: ExoPlayer,
-    private val onTap: () -> Unit,
     private val onSeekTap: (offsetMs: Long, sequenceSeekIndex: Int) -> Unit,
     private val onSpeedBoostChanged: (Boolean) -> Unit,
     private val onSwipeSeekStarted: () -> Unit,
@@ -936,7 +1007,7 @@ private class PlayerVideoGestureListener(
         cancelSingleTapConfirmation = { attachedView?.removeCallbacks(singleTapConfirmation) },
         onEvent = { event ->
             when (event) {
-                DoubleTapEvent.SingleTap -> onTap()
+                DoubleTapEvent.SingleTap -> attachedView?.performClick()
                 is DoubleTapEvent.Seek -> onSeekTap(event.offsetMs, event.sequenceSeekIndex)
             }
         },
@@ -1089,6 +1160,8 @@ private fun PlayerControls(
     onPlayOnceWithSoftwareDecoding: () -> Unit,
     onDismissSoftwarePlayback: () -> Unit,
     onCenterRegionPositioned: (centerYPx: Float, regionHeightPx: Float) -> Unit,
+    bottomControlsHeight: () -> Int,
+    onBottomControlsSizeChanged: (heightPx: Int) -> Unit,
 ) {
     val isPlaybackBlocked = playbackError != null || softwarePlaybackOffer != null
     val statusBars = WindowInsets.statusBars
@@ -1097,7 +1170,6 @@ private fun PlayerControls(
     val scrim = colors.scrim
     val bottomButtonBorder = BorderStroke(1.dp, colors.outline)
     val bottomButtonColors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSecondaryContainer)
-    var bottomControlsHeight by remember { mutableIntStateOf(0) }
 
     Column(
         modifier = Modifier
@@ -1113,8 +1185,9 @@ private fun PlayerControls(
                     endY = fadeEnd,
                 )
                 // Ease into the filename, then deepen the shade behind the timeline and buttons.
-                val fadeLead = 48.dp.toPx()
-                val bottomFadeHeight = fadeLead + bottomControlsHeight +
+                val fadeLead = BOTTOM_CONTROLS_FADE_LEAD.toPx()
+                val measuredBottomControlsHeight = bottomControlsHeight()
+                val bottomFadeHeight = fadeLead + measuredBottomControlsHeight +
                     PLAYER_CONTROLS_VERTICAL_PADDING.toPx() + navigationBars.getBottom(this)
                 val bottomFadeStart = size.height - bottomFadeHeight
                 val filenameStop = fadeLead / bottomFadeHeight
@@ -1134,7 +1207,7 @@ private fun PlayerControls(
                     if (statusBarHeight > 0f) {
                         drawRect(protection, size = Size(size.width, fadeEnd))
                     }
-                    if (bottomControlsHeight > 0) {
+                    if (measuredBottomControlsHeight > 0) {
                         drawRect(
                             brush = bottomFade,
                             topLeft = Offset(0f, bottomFadeStart),
@@ -1258,7 +1331,7 @@ private fun PlayerControls(
         // landscape: the filename, the wide timeline with its aligned elapsed/total labels, and
         // the grouped Tracks/Rotate row beneath them.
         Column(
-            modifier = Modifier.onSizeChanged { bottomControlsHeight = it.height },
+            modifier = Modifier.onSizeChanged { onBottomControlsSizeChanged(it.height) },
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
