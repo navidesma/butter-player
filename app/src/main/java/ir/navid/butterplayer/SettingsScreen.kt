@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -22,11 +24,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -40,12 +45,14 @@ private const val DEVELOPER_WEBSITE = "https://navidesma.com"
  * leaves the foreground, and the updater's state. Each switch says plainly what it does; nothing
  * explains what the label already does, per the app's design rules.
  *
- * The updater checks its release feed the first time the settings open, and the **Open GitHub
+ * The updater checks its release feed at launch or when settings open with an idle updater. The **Open GitHub
  * Releases** action stays next to every step as the manual fallback — whenever the automatic
  * check, the download, or the installer handoff is unavailable or declined.
  */
 @Composable
 internal fun SettingsScreen(
+    showUpdatesOnEntry: Boolean,
+    onUpdatesShown: () -> Unit,
     miniPlayerEnabled: Boolean,
     backgroundPlaybackEnabled: Boolean,
     onMiniPlayerEnabledChange: (Boolean) -> Unit,
@@ -60,10 +67,19 @@ internal fun SettingsScreen(
 ) {
     val uriHandler = LocalUriHandler.current
     var websiteOpenFailed by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+    val updatesRequester = remember { BringIntoViewRequester() }
+    var updatesHeight by remember { mutableIntStateOf(0) }
+    val updatesVisibleHeight = minOf(updatesHeight, scrollState.viewportSize)
+    LaunchedEffect(showUpdatesOnEntry, updatesVisibleHeight) {
+        if (showUpdatesOnEntry && updatesVisibleHeight > 0) {
+            // Request the top of Updates when the whole section cannot fit on screen.
+            updatesRequester.bringIntoView(Rect(0f, 0f, 1f, updatesVisibleHeight.toFloat()))
+            onUpdatesShown()
+        }
+    }
 
-    // The feed check is automatic once per settings visit, and only while no step is in flight:
-    // a check state set elsewhere (the fallback after an error, a return from the installer's
-    // permission round trip) is never re-checked over itself.
+    // Normally the launch check has already started. An idle updater can still check here.
     LaunchedEffect(updateState) {
         if (updateState is UpdateState.Idle) onCheckForUpdates()
     }
@@ -86,7 +102,7 @@ internal fun SettingsScreen(
                 .padding(top = 12.dp)
                 .widthIn(max = 560.dp)
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SettingSwitch(
@@ -103,6 +119,8 @@ internal fun SettingsScreen(
             )
             HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
             UpdatesSection(
+                modifier = Modifier.bringIntoViewRequester(updatesRequester)
+                    .onSizeChanged { updatesHeight = it.height },
                 state = updateState,
                 canOpenReleasesPage = canOpenReleasesPage,
                 onCheckForUpdates = onCheckForUpdates,
@@ -132,6 +150,7 @@ internal fun SettingsScreen(
 
 @Composable
 private fun UpdatesSection(
+    modifier: Modifier,
     state: UpdateState,
     canOpenReleasesPage: Boolean,
     onCheckForUpdates: () -> Unit,
@@ -143,7 +162,7 @@ private fun UpdatesSection(
     var linkOpenFailed by remember { mutableStateOf(false) }
     // The failure message belongs to the tap that failed; the next update step clears it.
     LaunchedEffect(state) { linkOpenFailed = false }
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = "Updates",
             style = MaterialTheme.typography.titleMedium,

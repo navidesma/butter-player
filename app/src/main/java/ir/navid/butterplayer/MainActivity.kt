@@ -22,8 +22,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -47,6 +50,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.media3.common.C
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
@@ -163,7 +167,9 @@ class MainActivity : ComponentActivity() {
         // activity — with a saved instance state, because the activity was stopped when the
         // confirmation opened — so the video guard above would drop it. It is consumed without
         // that guard, and stripped there so a later revival cannot replay a stale outcome.
-        consumeInstallStatus(intent)
+        if (!consumeInstallStatus(intent)) {
+            AppUpdateController.get(this).checkForUpdatesOnLaunch(restoringActivity = savedInstanceState != null)
+        }
         setContent {
             ButterPlayerTheme {
                 // The view hierarchy's direction would already resolve left-to-right through
@@ -197,6 +203,9 @@ class MainActivity : ComponentActivity() {
         if (consumeInstallStatus(intent)) return
         setIntent(intent)
         deliverVideoIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            AppUpdateController.get(this).checkForUpdatesOnLaunch()
+        }
     }
 
     /**
@@ -373,6 +382,9 @@ private fun ButterPlayerApp(
         AppUpdateController.get(context.applicationContext)
     }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showUpdatesOnEntry by rememberSaveable { mutableStateOf(false) }
+    var resolvedShareToken by remember { mutableIntStateOf(-1) }
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
     var subtitleFolderUriString by remember {
         mutableStateOf(subtitlePreferences.getString(SUBTITLE_FOLDER_URI_KEY, null))
     }
@@ -558,6 +570,7 @@ private fun ButterPlayerApp(
                 }
             }
         }
+        resolvedShareToken = pendingShareToken
     }
     LaunchedEffect(controller.selectedUriString) {
         if (controller.selectedUriString == null) onSystemBarsVisible(true)
@@ -584,7 +597,12 @@ private fun ButterPlayerApp(
 
     // Open surfaces handle Back first. Any library folder leaves Back to Android.
     BackHandler(enabled = showSettings || controller.selectedUriString != null) {
-        if (showSettings) showSettings = false else leavePlayer()
+        if (showSettings) {
+            showUpdatesOnEntry = false
+            showSettings = false
+        } else {
+            leavePlayer()
+        }
     }
 
     /**
@@ -596,6 +614,33 @@ private fun ButterPlayerApp(
         controller.selectedUriString != null -> AppScreen.PLAYER
         else -> AppScreen.LIBRARY
     }
+    val launchUpdateVersion = updateController.launchUpdateVersion
+    LaunchedEffect(showSettings, launchUpdateVersion) {
+        if (showSettings && launchUpdateVersion != null) updateController.dismissLaunchUpdate()
+    }
+    if (launchUpdateVersion != null &&
+        targetScreen == AppScreen.LIBRARY &&
+        resolvedShareToken == pendingShareToken &&
+        lifecycleState == Lifecycle.State.RESUMED &&
+        !isInPictureInPicture
+    ) {
+        AlertDialog(
+            onDismissRequest = updateController::dismissLaunchUpdate,
+            title = { Text("Update available") },
+            text = { Text("Butter Player $launchUpdateVersion is available.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    updateController.dismissLaunchUpdate()
+                    showUpdatesOnEntry = true
+                    showSettings = true
+                }) { Text("Open Updates") }
+            },
+            dismissButton = {
+                TextButton(onClick = updateController::dismissLaunchUpdate) { Text("Later") }
+            },
+        )
+    }
+
     /**
      * The handoff between the library and the player is a short crossfade that only the library
      * layer carries. The player layer is never alpha-animated — fading the video surface together
@@ -689,6 +734,8 @@ private fun ButterPlayerApp(
                     libraryStateHolder.SaveableStateProvider(LIBRARY_LAYER_SAVEABLE_KEY) {
                         when {
                             showSettings -> SettingsScreen(
+                                showUpdatesOnEntry = showUpdatesOnEntry,
+                                onUpdatesShown = { showUpdatesOnEntry = false },
                                 miniPlayerEnabled = settings.miniPlayerEnabled,
                                 backgroundPlaybackEnabled = settings.backgroundPlaybackEnabled,
                                 onMiniPlayerEnabledChange = settings::updateMiniPlayerEnabled,

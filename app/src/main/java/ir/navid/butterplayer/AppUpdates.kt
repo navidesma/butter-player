@@ -97,6 +97,30 @@ internal class AppUpdateController private constructor(private val appContext: C
     )
         private set
 
+    private var launchCheckRequestedInProcess = false
+    private var promptAfterCheck = false
+    var launchUpdateVersion: String? by mutableStateOf(null)
+        private set
+
+    fun checkForUpdatesOnLaunch(restoringActivity: Boolean = false) {
+        // A restored task may be the first activity in a new process. Recreation within the
+        // same process keeps the current check and any pending dialog.
+        if (restoringActivity && launchCheckRequestedInProcess) return
+        launchCheckRequestedInProcess = true
+        launchUpdateVersion = null
+        when (state) {
+            UpdateState.Unavailable, is UpdateState.Downloading, is UpdateState.Verifying,
+            is UpdateState.Installing -> return
+            else -> Unit
+        }
+        promptAfterCheck = true
+        checkForUpdates()
+    }
+
+    fun dismissLaunchUpdate() {
+        launchUpdateVersion = null
+    }
+
     private var currentRelease: LatestRelease? = null
     private var downloadJob: Job? = null
     /**
@@ -123,6 +147,7 @@ internal class AppUpdateController private constructor(private val appContext: C
             UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Verifying, is UpdateState.Installing -> return
             else -> Unit
         }
+        val previouslyReady = state as? UpdateState.Ready
         scope.launch {
             state = UpdateState.Checking
             val outcome = runCatching { withContext(Dispatchers.IO) { checkLatestRelease() } }
@@ -134,6 +159,17 @@ internal class AppUpdateController private constructor(private val appContext: C
                     state = UpdateState.Failed("The latest release has no APK asset.")
                 CheckFailure ->
                     state = UpdateState.Failed("Could not check for updates.")
+            }
+            if (promptAfterCheck) {
+                promptAfterCheck = false
+                launchUpdateVersion = when (val result = state) {
+                    is UpdateState.Available -> result.version
+                    is UpdateState.Ready -> result.version
+                    else -> null
+                }
+                // A silent check that failed upstream leaves an already verified download
+                // available without presenting it as a freshly discovered release.
+                if (state is UpdateState.Failed && previouslyReady != null) state = previouslyReady
             }
         }
     }
