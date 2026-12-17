@@ -756,11 +756,17 @@ internal fun PlayerScreen(
                     ) {
                         player.seekToExactly(scrubPositionMs)
                     }
+                    // Seek callbacks can run while scrubbing still owns the timeline. Read
+                    // the new position before giving the timeline back to playback updates.
+                    playbackPositionMs = player.currentPosition.coerceAtLeast(0L)
                     isScrubbing = false
                     controlsVisible = true
                 },
                 onScrubCancelled = {
-                    isScrubbing = false
+                    if (isScrubbing) {
+                        playbackPositionMs = player.currentPosition.coerceAtLeast(0L)
+                        isScrubbing = false
+                    }
                 },
                 onOpenLibrary = {
                     pendingGestureSeek = null

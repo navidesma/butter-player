@@ -1,6 +1,7 @@
 package ir.navid.butterplayer
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,7 +55,6 @@ private val TIMELINE_TOUCH_TARGET_HEIGHT = 56.dp
 private val TIMELINE_TRACK_HEIGHT = 6.dp
 private val TIMELINE_TRACK_BOTTOM_PADDING = 10.dp
 private val TIMELINE_THUMB_RADIUS = 7.dp
-private val TIMELINE_FOCUS_HALO_RADIUS = 16.dp
 /**
  * The vertical distance the finger must travel above the track for the fine-seeking sensitivity
  * to halve again: at one band the speed is 1/2, at three bands 1/4, at five bands 1/6. The factor
@@ -173,7 +174,6 @@ internal fun PlayerTimeline(
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val thumbRadiusPx = with(density) { TIMELINE_THUMB_RADIUS.toPx() }
     val trackHeightPx = with(density) { TIMELINE_TRACK_HEIGHT.toPx() }
-    val focusHaloRadiusPx = with(density) { TIMELINE_FOCUS_HALO_RADIUS.toPx() }
     val fineSeekLiftBandPx = with(density) { FINE_SEEK_LIFT_BAND.toPx() }
     val trackCenterOffsetPx = with(density) { (TIMELINE_TRACK_BOTTOM_PADDING + TIMELINE_TRACK_HEIGHT / 2).toPx() }
     val interactionSource = remember { MutableInteractionSource() }
@@ -189,11 +189,17 @@ internal fun PlayerTimeline(
         colorScheme.onSurface.copy(alpha = 0.12f)
     }
     val playedColor = if (enabled) colorScheme.primary else colorScheme.onSurface.copy(alpha = 0.38f)
+    val focusBorder = if (isFocused) {
+        Modifier.border(2.dp, colorScheme.primary, RoundedCornerShape(4.dp))
+    } else {
+        Modifier
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(TIMELINE_TOUCH_TARGET_HEIGHT)
+            .then(focusBorder)
             .onGloballyPositioned { touchTargetWidthPx = it.size.width }
             .timelineGestures(
                 enabled = enabled,
@@ -234,17 +240,15 @@ internal fun PlayerTimeline(
             }
             .progressSemantics(fraction, 0f..1f, 0),
     ) {
-        // The track, thumb, and focus halo draw inside the touch box itself so nothing clips;
-        // the draw code and the gesture code share the same track-center formula.
+        // The track and thumb draw inside the touch box. Drawing and gestures use the same
+        // track-center formula.
         TimelineTrack(
             fraction = fraction,
             idleTrackColor = idleTrackColor,
             playedColor = playedColor,
             trackHeightPx = trackHeightPx,
             thumbRadiusPx = thumbRadiusPx,
-            focusHaloRadiusPx = focusHaloRadiusPx,
             trackCenterOffsetPx = trackCenterOffsetPx,
-            isFocused = isFocused,
             modifier = Modifier.fillMaxSize(),
         )
         // The drag timestamp is a transient readout: it appears with the drag and never while
@@ -278,9 +282,7 @@ private fun TimelineTrack(
     playedColor: Color,
     trackHeightPx: Float,
     thumbRadiusPx: Float,
-    focusHaloRadiusPx: Float,
     trackCenterOffsetPx: Float,
-    isFocused: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier) {
@@ -299,13 +301,6 @@ private fun TimelineTrack(
                 topLeft = Offset(0f, trackCenterY - trackHeightPx / 2f),
                 size = Size(thumbX, trackHeightPx),
                 cornerRadius = cornerRadius,
-            )
-        }
-        if (isFocused) {
-            drawCircle(
-                color = playedColor.copy(alpha = 0.24f),
-                radius = focusHaloRadiusPx,
-                center = Offset(thumbX, trackCenterY),
             )
         }
         drawCircle(
@@ -366,8 +361,6 @@ private fun Modifier.timelineGestures(
             trackWidthPx = usableTrackWidthPx,
             fineSeekLiftBandPx = fineSeekLiftBandPx,
         )
-        scrubber.reset(startPosition())
-        scrubber.anchorAt(down.position.x - thumbInsetPx)
         var isDragging = false
         var fingerIsAtBar = true
         var previousX = down.position.x
@@ -413,9 +406,10 @@ private fun Modifier.timelineGestures(
                         abs(position.x - down.position.x) + abs(position.y - down.position.y) > touchSlop
                 ) {
                     isDragging = true
-                    // Anchor at the playhead's current position so the drag starts there and the
-                    // pre-slop travel never tugs it.
+                    // Playback can advance between touch-down and the start of the drag.
+                    scrubber.reset(startPosition())
                     scrubber.anchorAt(position.x - thumbInsetPx)
+                    previousX = position.x
                     onScrubStarted()
                 }
                 val liftPx = trackCenterYPx - position.y
