@@ -890,7 +890,10 @@ internal fun PlayerScreen(
                     .windowInsetsPadding(feedbackInsets)
                     .feedbackAnchor(controlsCenterYPx, controlsRegionHeightPx, overlayHeightPx, -TRANSIENT_FEEDBACK_OFFSET)
                     .zIndex(2f)
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
+                    .background(
+                        color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f),
+                        shape = MaterialTheme.shapes.large,
+                    )
                     .padding(16.dp),
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.headlineSmall,
@@ -904,7 +907,10 @@ internal fun PlayerScreen(
                     .windowInsetsPadding(feedbackInsets)
                     .feedbackAnchor(controlsCenterYPx, controlsRegionHeightPx, overlayHeightPx, -TRANSIENT_FEEDBACK_OFFSET)
                     .zIndex(2f)
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
+                    .background(
+                        color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f),
+                        shape = MaterialTheme.shapes.large,
+                    )
                     .padding(16.dp),
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.headlineSmall,
@@ -918,7 +924,10 @@ internal fun PlayerScreen(
                     .windowInsetsPadding(feedbackInsets)
                     .feedbackAnchor(controlsCenterYPx, controlsRegionHeightPx, overlayHeightPx, TRANSIENT_FEEDBACK_OFFSET)
                     .zIndex(2f)
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
+                    .background(
+                        color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f),
+                        shape = MaterialTheme.shapes.large,
+                    )
                     .padding(16.dp),
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.headlineSmall,
@@ -932,7 +941,10 @@ internal fun PlayerScreen(
                     .windowInsetsPadding(feedbackInsets)
                     .feedbackAnchor(controlsCenterYPx, controlsRegionHeightPx, overlayHeightPx, -TRANSIENT_FEEDBACK_OFFSET)
                     .zIndex(2f)
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
+                    .background(
+                        color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f),
+                        shape = MaterialTheme.shapes.large,
+                    )
                     .padding(16.dp),
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.headlineSmall,
