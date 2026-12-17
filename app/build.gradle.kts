@@ -42,8 +42,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // Version overrides let updater tests build fixtures with newer versions.
-        versionCode = (project.findProperty("butterplayerVersionCode") as? String)?.toIntOrNull() ?: 2
-        versionName = (project.findProperty("butterplayerVersionName") as? String) ?: "1.0.0"
+        versionCode = (project.findProperty("butterplayerVersionCode") as? String)?.toIntOrNull() ?: 3
+        versionName = (project.findProperty("butterplayerVersionName") as? String) ?: "1.0.1"
         buildConfigField("String", "UPDATE_API_URL", "\"$updateApiUrl\"")
         buildConfigField("String", "UPDATE_RELEASES_PAGE_URL", "\"$updateReleasesPageUrl\"")
     }
