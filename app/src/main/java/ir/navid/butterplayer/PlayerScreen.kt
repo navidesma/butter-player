@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -31,13 +32,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -76,6 +76,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -757,10 +758,11 @@ internal fun PlayerScreen(
     } else {
         null
     }
-    val navigationBars = WindowInsets.navigationBars
+    val safeDrawing = WindowInsets.safeDrawing
+    val feedbackInsets = safeDrawing.only(WindowInsetsSides.Horizontal)
     val subtitleClearancePx = if (showPlayerControls && bottomControlsHeight > 0) {
         with(LocalDensity.current) {
-            bottomControlsHeight + navigationBars.getBottom(this) +
+            bottomControlsHeight + safeDrawing.getBottom(this) +
                 (PLAYER_CONTROLS_VERTICAL_PADDING + BOTTOM_CONTROLS_FADE_LEAD).roundToPx()
         }
     } else {
@@ -885,6 +887,7 @@ internal fun PlayerScreen(
                 text = "2×",
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .windowInsetsPadding(feedbackInsets)
                     .feedbackAnchor(controlsCenterYPx, controlsRegionHeightPx, overlayHeightPx, -TRANSIENT_FEEDBACK_OFFSET)
                     .zIndex(2f)
                     .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
@@ -898,6 +901,7 @@ internal fun PlayerScreen(
                 text = "${formatTime(swipeSeekPositionMs)} / ${formatTime(durationMs)}",
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .windowInsetsPadding(feedbackInsets)
                     .feedbackAnchor(controlsCenterYPx, controlsRegionHeightPx, overlayHeightPx, -TRANSIENT_FEEDBACK_OFFSET)
                     .zIndex(2f)
                     .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
@@ -911,6 +915,7 @@ internal fun PlayerScreen(
                 text = doubleTapFeedbackLabel(feedback.amountMs, feedback.targetMs),
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .windowInsetsPadding(feedbackInsets)
                     .feedbackAnchor(controlsCenterYPx, controlsRegionHeightPx, overlayHeightPx, TRANSIENT_FEEDBACK_OFFSET)
                     .zIndex(2f)
                     .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
@@ -924,6 +929,7 @@ internal fun PlayerScreen(
                 text = "${adjustment.label} ${adjustment.percentage}%",
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .windowInsetsPadding(feedbackInsets)
                     .feedbackAnchor(controlsCenterYPx, controlsRegionHeightPx, overlayHeightPx, -TRANSIENT_FEEDBACK_OFFSET)
                     .zIndex(2f)
                     .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
@@ -1165,7 +1171,7 @@ private fun PlayerControls(
 ) {
     val isPlaybackBlocked = playbackError != null || softwarePlaybackOffer != null
     val statusBars = WindowInsets.statusBars
-    val navigationBars = WindowInsets.navigationBars
+    val safeDrawing = WindowInsets.safeDrawing
     val colors = MaterialTheme.colorScheme
     val scrim = colors.scrim
     val bottomButtonBorder = BorderStroke(1.dp, colors.outline)
@@ -1188,7 +1194,7 @@ private fun PlayerControls(
                 val fadeLead = BOTTOM_CONTROLS_FADE_LEAD.toPx()
                 val measuredBottomControlsHeight = bottomControlsHeight()
                 val bottomFadeHeight = fadeLead + measuredBottomControlsHeight +
-                    PLAYER_CONTROLS_VERTICAL_PADDING.toPx() + navigationBars.getBottom(this)
+                    PLAYER_CONTROLS_VERTICAL_PADDING.toPx() + safeDrawing.getBottom(this)
                 val bottomFadeStart = size.height - bottomFadeHeight
                 val filenameStop = fadeLead / bottomFadeHeight
                 val controlsSpan = 1f - filenameStop
@@ -1216,8 +1222,7 @@ private fun PlayerControls(
                     }
                 }
             }
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            .windowInsetsPadding(safeDrawing)
             .padding(horizontal = 20.dp, vertical = PLAYER_CONTROLS_VERTICAL_PADDING),
     ) {
         // The top of the overlay keeps the Software decoding badge above the Library control,
@@ -1327,80 +1332,110 @@ private fun PlayerControls(
                 }
             }
         }
-        // The bottom controls stay bottom-anchored as one unit, identical in portrait and
-        // landscape: the filename, the wide timeline with its aligned elapsed/total labels, and
-        // the grouped Tracks/Rotate row beneath them.
-        Column(
-            modifier = Modifier.onSizeChanged { onBottomControlsSizeChanged(it.height) },
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth()
+                .onSizeChanged { onBottomControlsSizeChanged(it.height) },
         ) {
-            Text(
-                text = fileName,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
+            val configuration = LocalConfiguration.current
+            val compactControls = configuration.smallestScreenWidthDp < 600 &&
+                maxWidth >= 280.dp && LocalDensity.current.fontScale <= 1.3f
+            val rotateLabel = stringResource(
+                if (playerOrientation == PlayerOrientation.PORTRAIT) R.string.rotate_to_landscape
+                else R.string.rotate_to_portrait,
             )
-            if (durationMs > 0L) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
+            val videoTitle: @Composable (Modifier) -> Unit = { modifier ->
+                Text(
+                    text = fileName,
+                    modifier = modifier,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            val actions: @Composable () -> Unit = {
+                FlowRow(
+                    modifier = if (compactControls) Modifier else Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    PlayerTimeline(
-                        positionMs = playbackPositionMs,
-                        durationMs = durationMs,
-                        enabled = !isPlaybackBlocked,
-                        isScrubbing = isScrubbing,
-                        onScrub = onScrub,
-                        onScrubStarted = onScrubStarted,
-                        onScrubFinished = onScrubFinished,
-                        onScrubCancelled = onScrubCancelled,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                    OutlinedButton(
+                        onClick = { onRotateTo(playerOrientation.toggled()) },
+                        modifier = Modifier.semantics {
+                            contentDescription = rotateLabel
+                        },
+                        colors = bottomButtonColors,
+                        border = bottomButtonBorder,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     ) {
+                        if (!compactControls) ButtonLeadingIcon(R.drawable.ic_rotate)
                         Text(
-                            formatTime(playbackPositionMs),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelMedium,
+                            if (compactControls) "Rotate" else rotateLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.clearAndSetSemantics { },
                         )
-                        Text(
-                            formatTime(durationMs),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
+                    }
+                    OutlinedButton(
+                        onClick = onShowTracks,
+                        colors = bottomButtonColors,
+                        border = bottomButtonBorder,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        if (!compactControls) ButtonLeadingIcon(R.drawable.ic_tracks)
+                        Text("Tracks", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+
+            Column(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                OutlinedButton(
-                    onClick = { onRotateTo(playerOrientation.toggled()) },
-                    colors = bottomButtonColors,
-                    border = bottomButtonBorder,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    ButtonLeadingIcon(R.drawable.ic_rotate)
-                    Text(
-                        stringResource(
-                            if (playerOrientation == PlayerOrientation.PORTRAIT) R.string.rotate_to_landscape
-                            else R.string.rotate_to_portrait,
-                        ),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                if (compactControls) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        videoTitle(Modifier.weight(1f))
+                        actions()
+                    }
+                } else {
+                    videoTitle(Modifier)
                 }
-                OutlinedButton(
-                    onClick = onShowTracks,
-                    colors = bottomButtonColors,
-                    border = bottomButtonBorder,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    ButtonLeadingIcon(R.drawable.ic_tracks)
-                    Text("Tracks", style = MaterialTheme.typography.labelLarge)
+                if (durationMs > 0L) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        PlayerTimeline(
+                            positionMs = playbackPositionMs,
+                            durationMs = durationMs,
+                            enabled = !isPlaybackBlocked,
+                            isScrubbing = isScrubbing,
+                            onScrub = onScrub,
+                            onScrubStarted = onScrubStarted,
+                            onScrubFinished = onScrubFinished,
+                            onScrubCancelled = onScrubCancelled,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                formatTime(playbackPositionMs),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            Text(
+                                formatTime(durationMs),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+                if (!compactControls) {
+                    actions()
                 }
             }
         }
