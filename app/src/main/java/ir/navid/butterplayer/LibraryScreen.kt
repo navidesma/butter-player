@@ -366,7 +366,7 @@ private fun SortControl(
         ) {
             LibrarySort.values().forEach { sort ->
                 DropdownMenuItem(
-                    text = { Text(if (sort == selectedSort) "â€¢ ${sort.label}" else sort.label) },
+                    text = { Text(if (sort == selectedSort) "\u2022 ${sort.label}" else sort.label) },
                     onClick = { onSortSelected(sort) },
                 )
             }
