@@ -483,7 +483,6 @@ private fun ButterPlayerApp(
 
     fun leavePlayer() {
         controller.closePlayback()
-        libraryRefreshVersion += 1
     }
 
     /**
@@ -506,8 +505,8 @@ private fun ButterPlayerApp(
             selectVideo(uri.toString(), context.displayName(uri))
         }
     }
-    val requestVideoAccess = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        hasVideoAccess = granted
+    val requestVideoAccess = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        libraryRefreshVersion += 1
     }
     val pickExternalSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -575,26 +574,6 @@ private fun ButterPlayerApp(
     LaunchedEffect(controller.selectedUriString) {
         if (controller.selectedUriString == null) onSystemBarsVisible(true)
     }
-    LaunchedEffect(hasVideoAccess, libraryRefreshVersion) {
-        isLibraryLoading = true
-        val savedProgress = progressRepository.all()
-        mostRecentProgress = savedProgress.firstOrNull()
-        if (!hasVideoAccess) {
-            isLibraryLoading = false
-            libraryVideos = emptyList()
-            return@LaunchedEffect
-        }
-
-        libraryVideos = context.libraryVideos(savedProgress)
-        if (currentLibraryFolderPath.isNotEmpty() && libraryVideos.none { video ->
-                video.relativePath == currentLibraryFolderPath || video.relativePath.startsWith("$currentLibraryFolderPath/")
-            }
-        ) {
-            selectLibraryFolder("")
-        }
-        isLibraryLoading = false
-    }
-
     // Open surfaces handle Back first. Any library folder leaves Back to Android.
     BackHandler(enabled = showSettings || controller.selectedUriString != null) {
         if (showSettings) {
@@ -613,6 +592,37 @@ private fun ButterPlayerApp(
         showSettings -> AppScreen.SETTINGS
         controller.selectedUriString != null -> AppScreen.PLAYER
         else -> AppScreen.LIBRARY
+    }
+    val isLibraryInForeground = targetScreen == AppScreen.LIBRARY &&
+        lifecycleState == Lifecycle.State.RESUMED
+    LaunchedEffect(isLibraryInForeground, libraryRefreshVersion) {
+        if (!isLibraryInForeground) return@LaunchedEffect
+
+        val canReadVideos =
+            context.checkSelfPermission(videoLibraryPermission()) == PackageManager.PERMISSION_GRANTED
+        hasVideoAccess = canReadVideos
+
+        isLibraryLoading = canReadVideos && libraryVideos.isEmpty()
+        val savedProgress = progressRepository.all()
+        mostRecentProgress = savedProgress.firstOrNull()
+        libraryVideos = if (canReadVideos) {
+            try {
+                context.libraryVideos(savedProgress)
+            } catch (_: SecurityException) {
+                // Access can change between the permission check and the MediaStore query.
+                hasVideoAccess = false
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+        if (hasVideoAccess && currentLibraryFolderPath.isNotEmpty() && libraryVideos.none { video ->
+                video.relativePath == currentLibraryFolderPath || video.relativePath.startsWith("$currentLibraryFolderPath/")
+            }
+        ) {
+            selectLibraryFolder("")
+        }
+        isLibraryLoading = false
     }
     val launchUpdateVersion = updateController.launchUpdateVersion
     LaunchedEffect(showSettings, launchUpdateVersion) {
