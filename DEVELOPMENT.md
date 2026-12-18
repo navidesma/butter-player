@@ -2,7 +2,7 @@
 
 A native-first, lightweight local video player for Android phones and tablets. The Xiaomi Pad 7 is the reference device. The [roadmap](ROADMAP.md) defines the Android 10 compatibility target and the plan for hardware-first playback with explicitly approved, one-session software video decoding.
 
-The `1.1.0` build (version code 4) requires Android 10 (API 29) or later. Video decoding starts hardware-only; if hardware cannot play the file and the device has a built-in software decoder, the player offers a one-session **Play once with software decoding** action. The compatibility build passed Android 10 and 16 emulator checks, the software-decoding flow passed Android 16 emulator checks, and the playback-lifecycle settings (mini player, background audio) passed the Android 16 service-lifecycle matrix. Physical-device verification is pending or deferred.
+The `1.1.1` build (version code 5) requires Android 10 (API 29) or later. Video decoding starts hardware-only; if hardware cannot play the file and the device has a built-in software decoder, the player offers a one-session **Play once with software decoding** action. The compatibility build passed Android 10 and 16 emulator checks, the software-decoding flow passed Android 16 emulator checks, and the playback-lifecycle settings (mini player, background audio) passed the Android 16 service-lifecycle matrix. Physical-device verification is pending or deferred.
 
 ## Current slice
 
@@ -59,6 +59,8 @@ The signed APK is `app/build/outputs/apk/release/app-release.apk`. R8 minificati
 For GitHub Releases, attach the signed APK as `butter-player.apk` and its SHA-256 sidecar as `butter-player.apk.sha256`. Keep the asset names stable for the website download link, and use the version name in the release tag (for example, `v1.0.0`). Increase the Android version code for each new release.
 
 The 1.1.0 release (version code 4) passed 127 JVM tests, debug lint with zero errors and zero `NewApi` findings, and release vital lint. Its optimized APK matched the 1.0.1 signing certificate and upgraded the published 1.0.1 APK on an Android 16 emulator with the existing video permission retained.
+
+The 1.1.1 release (version code 5) passed 127 JVM tests, debug lint with zero errors and zero `NewApi` findings, and release vital lint. The optimized APK matched the published 1.1.0 signing certificate. App switching and permission changes were not verified on a device for this release.
 
 The original personal app used a retired signing key. Its original commits are preserved in Git history. Butter Player uses a new package and release key.
 
