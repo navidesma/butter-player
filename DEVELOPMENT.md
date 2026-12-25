@@ -56,7 +56,7 @@ Build an official release with the sibling private checkout `butter-player-signi
 
 The signed APK is `app/build/outputs/apk/release/app-release.apk`. R8 minification and resource shrinking are enabled. The private checkout contains the PKCS#12 keystore and its signing properties. Gradle resolves the keystore path relative to the properties file. Public checkouts can build debug APKs and unsigned optimized release APKs without access to the private repository.
 
-For GitHub Releases, attach the signed APK as `butter-player.apk` and its SHA-256 sidecar as `butter-player.apk.sha256`. Keep the asset names stable for the website download link, and use the version name in the release tag (for example, `v1.0.0`). Increase the Android version code for each new release.
+For GitHub Releases, attach the signed APK as `butter-player.apk` and its SHA-256 sidecar as `butter-player.apk.sha256`. The English and Persian READMEs and product pages use the latest release's APK asset directly, so keep the asset names stable. Use the version name in the release tag (for example, `v1.0.0`) and increase the Android version code for each new release.
 
 The 1.1.0 release (version code 4) passed 127 JVM tests, debug lint with zero errors and zero `NewApi` findings, and release vital lint. Its optimized APK matched the 1.0.1 signing certificate and upgraded the published 1.0.1 APK on an Android 16 emulator with the existing video permission retained.
 

@@ -1,14 +1,29 @@
-![Butter Player breakfast illustration](assets/readme/banner.svg)
+<p align="center">
+  <img src="assets/readme/app-icon.png" width="76" height="76" alt="Butter Player app icon">
+</p>
 
-# Butter Player
+<h1 align="center">Butter Player</h1>
 
-**Plays smooth as butter.**
+<p align="center"><strong>Plays smooth as butter.</strong></p>
+
+<p align="center">
+  <a href="https://github.com/navidesma/butter-player/releases/latest/download/butter-player.apk"><img src="assets/readme/download-apk.svg" width="172" height="48" alt="Download APK"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/navidesma/butter-player/releases">GitHub Releases</a>
+  · <a href="https://navidesma.com/projects/butter-player">Product page</a>
+  · <a href="README.fa.md" lang="fa" dir="rtl">راهنمای فارسی</a>
+  · <a href="https://navidesma.com/fa/projects/butter-player" lang="fa" dir="rtl">صفحهٔ فارسی</a>
+</p>
+
+<p align="center">
+  <img src="assets/readme/banner.svg" width="640" alt="Breakfast illustration with toast shaped around a butter play button">
+</p>
 
 A lightweight Android player for videos on your phone or tablet. It uses your device’s built-in decoders, starts with hardware acceleration, and comes ready for Persian subtitles.
 
 **Android 10+ · 4.7 MB APK · Arm and x86, 32-bit and 64-bit**
-
-[GitHub Releases](https://github.com/navidesma/butter-player/releases) · [Product page](https://navidesma.com/projects/butter-player) · [راهنمای فارسی](README.fa.md) · [صفحهٔ فارسی](https://navidesma.com/fa/projects/butter-player)
 
 ## Screenshots
 

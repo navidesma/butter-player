@@ -1,18 +1,31 @@
 <div dir="rtl" lang="fa">
 
-[English](README.md) · [صفحهٔ فارسی برنامه](https://navidesma.com/fa/projects/butter-player)
+<p align="center">
+  <img src="assets/readme/app-icon.png" width="76" height="76" alt="نشان برنامهٔ باتر پلیر">
+</p>
 
-![تصویر Butter Player با نان سنگک، چای و کره](assets/readme/banner-fa.svg)
+<h1 align="center" lang="en" dir="ltr">Butter Player</h1>
 
-# Butter Player
+<p align="center"><strong>پخش ویدیو، روان و بی‌دردسر</strong></p>
 
-**پخش ویدیو، روان و بی‌دردسر**
+<p align="center">
+  <a href="https://github.com/navidesma/butter-player/releases/latest/download/butter-player.apk"><img src="assets/readme/download-apk-fa.svg" width="172" height="48" alt="دانلود برنامه"></a>
+</p>
+
+<p align="center" dir="rtl">
+  <a href="https://github.com/navidesma/butter-player/releases">نسخه‌های منتشرشده</a>
+  · <a href="https://navidesma.com/fa/projects/butter-player">صفحهٔ فارسی برنامه</a>
+  · <a href="README.md" lang="en" dir="ltr">English README</a>
+  · <a href="https://navidesma.com/projects/butter-player">صفحهٔ انگلیسی برنامه</a>
+</p>
+
+<p align="center">
+  <img src="assets/readme/banner-fa.svg" width="640" alt="تصویر صبحانه با نان سنگک، چای و کره">
+</p>
 
 یک پخش‌کنندهٔ سبک اندروید برای ویدیوهایی که روی گوشی یا تبلت‌تان دارید. پخش از رمزگشای سخت‌افزاری دستگاه شروع می‌شود و زیرنویس فارسی با قلم وزیرمتن از قبل آمادهٔ استفاده است.
 
 **اندروید ۱۰ به بالا · فایل نصب ۴٫۷ مگابایتی · سازگار با دستگاه‌های ARM و x86، چه ۳۲ بیتی و چه ۶۴ بیتی**
-
-[نسخه‌های منتشرشده در گیت‌هاب](https://github.com/navidesma/butter-player/releases) · [صفحهٔ انگلیسی برنامه](https://navidesma.com/projects/butter-player)
 
 ## نمای برنامه
 

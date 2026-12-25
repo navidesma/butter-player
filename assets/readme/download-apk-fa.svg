@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="172" height="48" viewBox="0 0 172 48">
+  <rect x="1" y="1" width="170" height="46" rx="9" fill="#ffcd55" stroke="#3a291f" stroke-width="2"/>
+  <path d="M147 15v12m-5-5 5 5 5-5m-13 8v3h16v-3" fill="none" stroke="#3a291f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="128" y="25" direction="rtl" text-anchor="start" dominant-baseline="middle" fill="#3a291f" font-family="system-ui, Tahoma, sans-serif" font-size="16" font-weight="700">دانلود برنامه</text>
+</svg>
