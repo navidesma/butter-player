@@ -2,14 +2,22 @@ package ir.navid.butterplayer
 
 import android.app.Activity
 import android.content.Context
+import android.database.ContentObserver
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewTreeObserver
 import android.view.Window
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -91,6 +99,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
+import androidx.core.view.OneShotPreDrawListener
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -122,6 +131,7 @@ private const val PLAYBACK_GESTURE_PREFERENCES = "playback_gesture_preferences"
 private const val PLAYBACK_BRIGHTNESS_KEY = "playback_brightness"
 private const val DEFAULT_PLAYBACK_BRIGHTNESS = 0.5f
 private const val MIN_PLAYBACK_BRIGHTNESS = 0.05f
+private const val ANDROID_17_QPR2 = 3_700_002
 const val EXTERNAL_SUBTITLE_TRACK_KEY = "id:external-subtitle"
 /**
  * The central Play/Pause action keeps one fixed touch target in both of its states, so the
@@ -173,24 +183,109 @@ private data class DoubleTapFeedback(
 )
 
 private class PlaybackBrightnessController(context: Context) {
+    private val supportsQuickSettingsBrightnessOverride =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+            Build.VERSION.SDK_INT_FULL >= ANDROID_17_QPR2
+    private val contentResolver = context.applicationContext.contentResolver
     private val preferences = context.applicationContext.getSharedPreferences(
         PLAYBACK_GESTURE_PREFERENCES,
         Context.MODE_PRIVATE,
     )
 
-    fun restore(activity: Activity?) {
-        val brightness = preferences.takeIf { it.contains(PLAYBACK_BRIGHTNESS_KEY) }
-            ?.getFloat(PLAYBACK_BRIGHTNESS_KEY, DEFAULT_PLAYBACK_BRIGHTNESS)
-            ?: return
-        activity?.window?.setPlaybackBrightness(brightness)
+    private var resetOnNextPreview = false
+    private var pendingPreview: OneShotPreDrawListener? = null
+    private var pendingBrightness = DEFAULT_PLAYBACK_BRIGHTNESS
+
+    fun attach(window: Window?): () -> Unit {
+        if (window == null) return {}
+        if (preferences.contains(PLAYBACK_BRIGHTNESS_KEY)) {
+            val saved = preferences.getFloat(PLAYBACK_BRIGHTNESS_KEY, DEFAULT_PLAYBACK_BRIGHTNESS)
+            window.setPlaybackBrightness(saved.coerceIn(MIN_PLAYBACK_BRIGHTNESS, 1f))
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA ||
+            Build.VERSION.SDK_INT_FULL < ANDROID_17_QPR2
+        ) return {}
+
+        val view = window.decorView
+        val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+            if (!hasFocus) resetOnNextPreview = true
+        }
+        var observing = true
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                if (!observing) return
+                // Quick Settings bypasses the override until the window releases it.
+                clearOverride(window)
+            }
+        }
+        val displayManager = window.context.getSystemService(DisplayManager::class.java)
+        val displayListener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                if (observing && !view.hasWindowFocus() && view.display?.displayId == displayId) {
+                    clearOverride(window)
+                }
+            }
+        }
+        view.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+        contentResolver.registerContentObserver(
+            Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
+            false,
+            observer,
+        )
+        displayManager.registerDisplayListener(
+            window.context.mainExecutor,
+            DisplayManager.EVENT_TYPE_DISPLAY_BRIGHTNESS,
+            displayListener,
+        )
+        return {
+            observing = false
+            displayManager.unregisterDisplayListener(displayListener)
+            contentResolver.unregisterContentObserver(observer)
+            view.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
+            clearOverride(window)
+        }
     }
 
     fun currentBrightness(activity: Activity?): Float = activity?.window?.attributes?.screenBrightness
         ?.takeIf { it in MIN_PLAYBACK_BRIGHTNESS..1f }
-        ?: preferences.getFloat(PLAYBACK_BRIGHTNESS_KEY, DEFAULT_PLAYBACK_BRIGHTNESS)
+        ?: if (supportsQuickSettingsBrightnessOverride) {
+            val systemBrightness = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+            if (systemBrightness in 0..255) {
+                (systemBrightness / 255f).coerceAtLeast(MIN_PLAYBACK_BRIGHTNESS)
+            } else {
+                DEFAULT_PLAYBACK_BRIGHTNESS
+            }
+        } else {
+            preferences.getFloat(PLAYBACK_BRIGHTNESS_KEY, DEFAULT_PLAYBACK_BRIGHTNESS)
+        }
 
     fun preview(activity: Activity?, brightness: Float) {
-        activity?.window?.setPlaybackBrightness(brightness)
+        val window = activity?.window ?: return
+        pendingBrightness = brightness.coerceIn(MIN_PLAYBACK_BRIGHTNESS, 1f)
+        if (pendingPreview != null) return
+        if (resetOnNextPreview &&
+            window.attributes.screenBrightness != WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        ) {
+            // A slider interaction can bypass the override without changing the saved setting.
+            // Submit its release before the next traversal applies the new gesture value.
+            clearOverride(window)
+            pendingPreview = OneShotPreDrawListener.add(window.decorView) {
+                pendingPreview = null
+                window.setPlaybackBrightness(pendingBrightness)
+            }
+        } else {
+            resetOnNextPreview = false
+            window.setPlaybackBrightness(pendingBrightness)
+        }
+    }
+
+    private fun clearOverride(window: Window) {
+        resetOnNextPreview = false
+        pendingPreview?.removeListener()
+        pendingPreview = null
+        window.setPlaybackBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
     }
 
     fun save(brightness: Float) {
@@ -199,8 +294,9 @@ private class PlaybackBrightnessController(context: Context) {
 }
 
 private fun Window.setPlaybackBrightness(brightness: Float) {
+    if (attributes.screenBrightness == brightness) return
     attributes = attributes.apply {
-        screenBrightness = brightness.coerceIn(MIN_PLAYBACK_BRIGHTNESS, 1f)
+        screenBrightness = brightness
     }
 }
 
@@ -604,8 +700,8 @@ internal fun PlayerScreen(
     }
 
     DisposableEffect(activity, brightnessController) {
-        brightnessController.restore(activity)
-        onDispose {}
+        val detach = brightnessController.attach(activity?.window)
+        onDispose { detach() }
     }
 
     DisposableEffect(composeView, isPlaying, isInPictureInPicture) {
