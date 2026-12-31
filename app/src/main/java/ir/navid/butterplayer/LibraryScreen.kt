@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
@@ -11,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,12 +36,16 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -60,6 +66,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +82,7 @@ import java.util.Locale
 
 data class LibraryVideo(
     val uriString: String,
+    val deletionUri: Uri,
     val displayName: String,
     val relativePath: String,
     val durationMs: Long,
@@ -132,6 +143,7 @@ private class VideoThumbnailLoader(private val context: Context) {
     }.getOrNull()
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(
     isLibraryActive: Boolean,
@@ -147,12 +159,27 @@ fun LibraryScreen(
     onSelectVideo: (uriString: String, displayName: String) -> Unit,
     onOpenSettings: () -> Unit,
     message: String?,
+    deletionMessage: String?,
+    deletionInProgress: Boolean,
+    onDeleteVideos: (List<LibraryVideo>) -> Unit,
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedSortName by rememberSaveable { mutableStateOf(LibrarySort.NEWEST.name) }
     var isSortMenuVisible by remember { mutableStateOf(false) }
+    val canDeleteVideos = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    var isSelecting by remember(currentFolderPath) { mutableStateOf(false) }
+    var selection by remember(currentFolderPath) { mutableStateOf(emptySet<Uri>()) }
+
+    fun exitSelection() {
+        isSelecting = false
+        selection = emptySet()
+    }
+
     LaunchedEffect(isLibraryActive) {
-        if (!isLibraryActive) isSortMenuVisible = false
+        if (!isLibraryActive) {
+            isSortMenuVisible = false
+            exitSelection()
+        }
     }
     val selectedSort = LibrarySort.valueOf(selectedSortName)
     val trimmedSearchQuery = searchQuery.trim()
@@ -169,6 +196,20 @@ fun LibraryScreen(
         }
     }
     val filteredVideos = if (isFiltering) visibleVideos.filter { matchesSearch(it.displayName) } else visibleVideos
+    val visibleSelection = remember(filteredVideos, selection) {
+        filteredVideos.filter { it.deletionUri in selection }
+    }
+    LaunchedEffect(filteredVideos) {
+        if (selection.isNotEmpty()) {
+            selection = selection.intersect(filteredVideos.map { it.deletionUri }.toSet())
+        }
+    }
+
+    fun requestDeletion(targets: List<LibraryVideo>) {
+        if (!canDeleteVideos || !isLibraryActive || deletionInProgress || targets.isEmpty()) return
+        onDeleteVideos(targets)
+        exitSelection()
+    }
     val filteredMostRecent = mostRecent?.takeIf { progress ->
         visibleVideos.any { it.uriString == progress.uri } && (!isFiltering || matchesSearch(progress.displayName))
     }
@@ -193,7 +234,7 @@ fun LibraryScreen(
             .navigationBarsPadding()
             .padding(horizontal = 24.dp, vertical = 20.dp),
     ) {
-        // Only the active library may intercept Back to close its sort menu.
+        BackHandler(enabled = isLibraryActive && isSelecting) { exitSelection() }
         BackHandler(enabled = isLibraryActive && isSortMenuVisible) { isSortMenuVisible = false }
 
         LibraryHeader(
@@ -250,16 +291,44 @@ fun LibraryScreen(
             )
         }
 
+        if (!isSelecting && deletionMessage != null) {
+            Text(
+                deletionMessage,
+                modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+
+        if (isSelecting) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("${visibleSelection.size} selected", style = MaterialTheme.typography.titleSmall)
+                TextButton(
+                    enabled = visibleSelection.isNotEmpty() && !deletionInProgress,
+                    onClick = { requestDeletion(visibleSelection) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Delete permanently") }
+                TextButton(onClick = { exitSelection() }) { Text("Cancel") }
+            }
+        }
+
         when {
             isLoading -> LoadingLibrary()
             !hasVideoAccess && mostRecent == null -> LibraryPermissionState(onRequestVideoAccess)
-            videos.isEmpty() && mostRecent == null -> EmptyLibrary()
+            hasVideoAccess && videos.isEmpty() -> EmptyLibrary()
             else -> LibraryList(
                 childFolders = childFolders,
                 videos = sortedVideos,
                 mostRecent = filteredMostRecent,
                 hasVideoAccess = hasVideoAccess,
                 isFiltering = isFiltering,
+                canDeleteVideos = canDeleteVideos,
+                isSelecting = isSelecting,
+                selection = selection,
+                actionsEnabled = !deletionInProgress,
                 listState = listState,
                 onRequestVideoAccess = onRequestVideoAccess,
                 onOpenFolder = { path ->
@@ -267,6 +336,13 @@ fun LibraryScreen(
                     onOpenFolder(path)
                 },
                 onSelectVideo = onSelectVideo,
+                onStartSelection = { isSelecting = true },
+                onToggleVideo = { video ->
+                    isSelecting = true
+                    selection = if (video.deletionUri in selection) selection - video.deletionUri
+                    else selection + video.deletionUri
+                },
+                onDeleteVideo = { requestDeletion(listOf(it)) },
             )
         }
     }
@@ -477,10 +553,17 @@ private fun LibraryList(
     mostRecent: PlaybackProgress?,
     hasVideoAccess: Boolean,
     isFiltering: Boolean,
+    canDeleteVideos: Boolean,
+    isSelecting: Boolean,
+    selection: Set<Uri>,
+    actionsEnabled: Boolean,
     listState: LazyListState,
     onRequestVideoAccess: () -> Unit,
     onOpenFolder: (String) -> Unit,
     onSelectVideo: (uriString: String, displayName: String) -> Unit,
+    onStartSelection: () -> Unit,
+    onToggleVideo: (LibraryVideo) -> Unit,
+    onDeleteVideo: (LibraryVideo) -> Unit,
 ) {
     val context = LocalContext.current
     val thumbnailLoader = remember(context.applicationContext) {
@@ -514,7 +597,18 @@ private fun LibraryList(
             if (videos.isNotEmpty()) {
                 item {
                     Spacer(modifier = Modifier.height(20.dp))
-                    Text("Videos", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Videos", style = MaterialTheme.typography.titleMedium)
+                        if (canDeleteVideos && !isSelecting) {
+                            TextButton(enabled = actionsEnabled, onClick = onStartSelection) {
+                                Text("Select")
+                            }
+                        }
+                    }
                 }
             }
             items(videos, key = { it.uriString }) { video ->
@@ -525,7 +619,13 @@ private fun LibraryList(
                     progress = video.progress,
                     thumbnailLoader = thumbnailLoader,
                     isLastPlayed = video.uriString == mostRecent?.uri,
+                    canDelete = canDeleteVideos,
+                    isSelecting = isSelecting,
+                    isSelected = video.deletionUri in selection,
+                    actionsEnabled = actionsEnabled,
                     onClick = { onSelectVideo(video.uriString, video.displayName) },
+                    onToggleSelection = { onToggleVideo(video) },
+                    onDelete = { onDeleteVideo(video) },
                 )
                 HorizontalDivider()
             }
@@ -568,12 +668,37 @@ private fun VideoRow(
     progress: PlaybackProgress?,
     thumbnailLoader: VideoThumbnailLoader,
     isLastPlayed: Boolean = false,
+    canDelete: Boolean,
+    isSelecting: Boolean,
+    isSelected: Boolean,
+    actionsEnabled: Boolean,
     onClick: () -> Unit,
+    onToggleSelection: () -> Unit,
+    onDelete: () -> Unit,
 ) {
+    var showMenu by remember { mutableStateOf(false) }
+    val rowAction = if (isSelecting) {
+        Modifier.toggleable(
+            value = isSelected,
+            enabled = actionsEnabled,
+            role = Role.Checkbox,
+            onValueChange = { onToggleSelection() },
+        )
+    } else if (canDelete) {
+        Modifier.combinedClickable(
+            enabled = actionsEnabled,
+            onClickLabel = "Play",
+            onLongClickLabel = "Select video",
+            onLongClick = onToggleSelection,
+            onClick = onClick,
+        )
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(rowAction)
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -617,6 +742,25 @@ private fun VideoRow(
                     progress = { playbackFraction(it) },
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        }
+        if (isSelecting) {
+            Spacer(Modifier.width(8.dp))
+            Checkbox(checked = isSelected, onCheckedChange = null, enabled = actionsEnabled)
+        } else if (canDelete) {
+            Box {
+                IconButton(enabled = actionsEnabled, onClick = { showMenu = true }) {
+                    Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "Actions for $displayName")
+                }
+                DropdownMenu(expanded = showMenu && actionsEnabled, onDismissRequest = { showMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Delete permanently", color = MaterialTheme.colorScheme.error) },
+                        onClick = {
+                            showMenu = false
+                            onDelete()
+                        },
+                    )
+                }
             }
         }
     }
@@ -683,6 +827,7 @@ suspend fun Context.libraryVideos(progress: List<PlaybackProgress>): List<Librar
             MediaStore.Video.Media.RELATIVE_PATH,
             MediaStore.Video.Media.DURATION,
             MediaStore.Video.Media.DATE_MODIFIED,
+            MediaStore.Video.Media.VOLUME_NAME,
         )
         contentResolver.query(
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
@@ -696,16 +841,22 @@ suspend fun Context.libraryVideos(progress: List<PlaybackProgress>): List<Librar
             val relativePathColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.RELATIVE_PATH)
             val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             val modifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_MODIFIED)
+            val volumeColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.VOLUME_NAME)
             buildList {
                 while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idColumn).toString()
                     val uri = Uri.withAppendedPath(
                         MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                        cursor.getLong(idColumn).toString(),
+                        id,
                     )
                     val uriString = uri.toString()
                     add(
                         LibraryVideo(
                             uriString = uriString,
+                            deletionUri = Uri.withAppendedPath(
+                                MediaStore.Video.Media.getContentUri(cursor.getString(volumeColumn)),
+                                id,
+                            ),
                             displayName = cursor.getString(nameColumn).orEmpty(),
                             relativePath = cursor.getString(relativePathColumn).orEmpty().trim('/'),
                             durationMs = cursor.getLong(durationColumn).coerceAtLeast(0L),

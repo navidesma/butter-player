@@ -2,6 +2,7 @@ package ir.navid.butterplayer
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
@@ -11,6 +12,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.media.MediaCodecList
 import android.net.Uri
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -54,6 +56,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import androidx.media3.common.C
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -407,6 +410,46 @@ private fun ButterPlayerApp(
     var mostRecentProgress by remember { mutableStateOf<PlaybackProgress?>(null) }
     var isLibraryLoading by remember { mutableStateOf(hasVideoAccess) }
     var libraryRefreshVersion by remember { mutableIntStateOf(0) }
+    var deletionInProgress by remember { mutableStateOf(false) }
+    var deletionApproval by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
+    var deletionMessage by remember { mutableStateOf<String?>(null) }
+    val deleteApprovalLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        val approval = deletionApproval ?: return@rememberLauncherForActivityResult
+        if (result.data?.hasExtra(
+                ActivityResultContracts.StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION,
+            ) == true
+        ) {
+            approval.completeExceptionally(IllegalStateException("Could not request deletion"))
+        } else {
+            approval.complete(result.resultCode == Activity.RESULT_OK)
+        }
+    }
+
+    fun deleteVideos(videos: List<LibraryVideo>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
+            deletionInProgress || !hasVideoAccess || videos.isEmpty()
+        ) return
+        val uris = videos.map { it.deletionUri }.distinct()
+        deletionInProgress = true
+        deletionMessage = null
+        scope.launch {
+            try {
+                val result = deleteLibraryVideos(context.contentResolver, uris) { request ->
+                    val approval = CompletableDeferred<Boolean>()
+                    deletionApproval = approval
+                    deleteApprovalLauncher.launch(request)
+                    approval.await()
+                }
+                deletionMessage = result.message
+                libraryRefreshVersion += 1
+            } finally {
+                deletionApproval = null
+                deletionInProgress = false
+            }
+        }
+    }
     var currentLibraryFolderPath by remember {
         mutableStateOf(libraryPreferences.getString(LAST_LIBRARY_FOLDER_PATH_KEY, "").orEmpty())
     }
@@ -767,9 +810,13 @@ private fun ButterPlayerApp(
                                 hasVideoAccess = hasVideoAccess,
                                 currentFolderPath = currentLibraryFolderPath,
                                 message = libraryMessage,
+                                deletionMessage = deletionMessage,
+                                deletionInProgress = deletionInProgress,
+                                onDeleteVideos = ::deleteVideos,
                                 onRequestVideoAccess = { requestVideoAccess.launch(videoLibraryPermission()) },
                                 onRefresh = {
                                     libraryMessage = null
+                                    deletionMessage = null
                                     libraryRefreshVersion += 1
                                 },
                                 onOpenVideo = { openVideo.launch(ACCEPTED_VIDEO_MIME_TYPES) },

@@ -27,6 +27,8 @@ Butter Player is a native-first, lightweight local video player for Android phon
 
 ## Platform and architecture decisions
 
+- Library deletion uses volume-specific MediaStore video URIs in `LibraryDeletion.kt`. Keep the existing Library URI for playback and Room lookups so saved progress and tracks still resolve. On the Android 10 Google APIs emulator, the approved MediaStore delete removed the row while leaving the file on disk. The provider revokes the grant before deleting the file, so the Library uses the Android 11+ system delete request.
+
 - The foreground video guard checks the selected track. A Media3 `FORMAT_EXCEEDS_CAPABILITIES` track may play when the active hardware or approved software selector finds a functionally compatible decoder. This keeps reported performance limits from blocking playable videos while preserving rejection of unsupported profiles, missing video selections, and actual decoder errors. Intentional audio-only background playback skips the selection guard.
 
 - Android 10 (API 29) is the agreed minimum and the current `minSdk`. Keep `targetSdk 36` and compile with Android SDK Platform 36.1. `:app:lintDebug` passes with zero errors and zero `NewApi` findings. For intentional use of Media3's Java-defined `UnstableApi` marker, use AndroidX `@OptIn(markerClass = [UnstableApi::class])` on the narrowest applicable declaration. `PlayerScreen.kt` qualifies the AndroidX annotation so it can also use Kotlin's `@OptIn` for Compose.
