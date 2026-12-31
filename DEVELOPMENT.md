@@ -64,6 +64,8 @@ The 1.1.1 release (version code 5) passed 127 JVM tests, debug lint with zero er
 
 The 1.1.2 release (version code 6) passed 127 JVM tests, debug lint, and release vital lint. The optimized APK matched the published 1.1.1 signing certificate and upgraded 1.1.1 on an Android 17 QPR2 emulator with video permission retained.
 
+The 1.2.0 release (version code 7) passed 127 JVM tests, debug lint, and release vital lint. The optimized APK matched the published 1.1.2 signing certificate and upgraded 1.1.2 on an Android 16 emulator with video permission retained.
+
 The original personal app used a retired signing key. Its original commits are preserved in Git history. Butter Player uses a new package and release key.
 
 The app source is licensed under the [MIT License](LICENSE). The bundled Vazirmatn fonts keep their [SIL Open Font License 1.1](app/src/main/resources/META-INF/Vazirmatn-OFL.txt), which is included in the APK.
