@@ -310,7 +310,10 @@ fun LibraryScreen(
                     enabled = visibleSelection.isNotEmpty() && !deletionInProgress,
                     onClick = { requestDeletion(visibleSelection) },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("Delete permanently") }
+                ) {
+                    ButtonLeadingIcon(R.drawable.ic_delete)
+                    Text("Delete permanently")
+                }
                 TextButton(onClick = { exitSelection() }) { Text("Cancel") }
             }
         }
@@ -605,6 +608,7 @@ private fun LibraryList(
                         Text("Videos", style = MaterialTheme.typography.titleMedium)
                         if (canDeleteVideos && !isSelecting) {
                             TextButton(enabled = actionsEnabled, onClick = onStartSelection) {
+                                ButtonLeadingIcon(R.drawable.ic_select)
                                 Text("Select")
                             }
                         }
@@ -755,6 +759,13 @@ private fun VideoRow(
                 DropdownMenu(expanded = showMenu && actionsEnabled, onDismissRequest = { showMenu = false }) {
                     DropdownMenuItem(
                         text = { Text("Delete permanently", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_delete),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        },
                         onClick = {
                             showMenu = false
                             onDelete()

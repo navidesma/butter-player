@@ -19,6 +19,9 @@ import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -78,6 +81,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -124,6 +128,8 @@ import kotlin.math.roundToInt
 private const val SEEK_INTERVAL_MS = 5_000L
 private const val CONTROL_HIDE_DELAY_MS = 3_500L
 private const val ROTATION_SUGGESTION_TIMEOUT_MS = 5_000L
+private const val ROTATION_SUGGESTION_ENTER_MS = 200
+private const val ROTATION_SUGGESTION_EXIT_MS = 120
 private const val SWIPE_SEEK_MS_PER_PIXEL = 120L
 
 private const val DOUBLE_TAP_FEEDBACK_DURATION_MS = 3_000L
@@ -805,12 +811,6 @@ internal fun PlayerScreen(
             isStartOverVisible = false
         }
     }
-    LaunchedEffect(rotationSuggestion) {
-        if (rotationSuggestion != null) {
-            delay(ROTATION_SUGGESTION_TIMEOUT_MS)
-            rotationSuggestion = null
-        }
-    }
     /**
      * The watcher runs only while the player is the foreground screen so the emulator's idle
      * sensor cannot raise a suggestion from the library, and backgrounding clears any stale one.
@@ -969,7 +969,9 @@ internal fun PlayerScreen(
             }
             RotationSuggestionChip(
                 target = suggestion,
+                quarterTurns = quarterTurns,
                 onClick = { rotateTo(suggestion) },
+                onExpired = { rotationSuggestion = null },
                 modifier = Modifier
                     .align(alignment)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -1614,21 +1616,59 @@ private fun Modifier.rotateSuggestion(quarterTurns: Int): Modifier = layout { me
 @Composable
 private fun RotationSuggestionChip(
     target: PlayerOrientation,
+    quarterTurns: Int,
     onClick: () -> Unit,
+    onExpired: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    FilledTonalButton(
-        onClick = onClick,
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+    val entrance = remember(target) { Animatable(0f) }
+    val exitAlpha = remember(target) { Animatable(1f) }
+    var expired by remember(target) { mutableStateOf(false) }
+    val expireSuggestion by rememberUpdatedState(onExpired)
+    val turn = if (quarterTurns == 3) -90f else 90f
+    val finalAngle = if (target == PlayerOrientation.LANDSCAPE) turn else 0f
+
+    LaunchedEffect(entrance) {
+        entrance.animateTo(1f, tween(ROTATION_SUGGESTION_ENTER_MS, easing = LinearOutSlowInEasing))
+    }
+    LaunchedEffect(exitAlpha) {
+        delay(ROTATION_SUGGESTION_TIMEOUT_MS)
+        expired = true
+        exitAlpha.animateTo(0f, tween(ROTATION_SUGGESTION_EXIT_MS))
+        expireSuggestion()
+    }
+
+    Box(
+        modifier = modifier.then(if (expired) Modifier.clearAndSetSemantics {} else Modifier),
     ) {
-        Text(
-            stringResource(
-                if (target == PlayerOrientation.LANDSCAPE) R.string.rotate_to_landscape
-                else R.string.rotate_to_portrait,
+        FilledTonalButton(
+            onClick = { if (!expired) onClick() },
+            enabled = !expired,
+            colors = ButtonDefaults.filledTonalButtonColors(
+                disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                disabledContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             ),
-            style = MaterialTheme.typography.labelLarge,
-        )
+            // The enclosing layout has already turned this local axis toward the physical top.
+            modifier = Modifier.graphicsLayer {
+                alpha = entrance.value * exitAlpha.value
+                translationY = -6.dp.toPx() * (1f - entrance.value)
+            },
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            ButtonLeadingIcon(
+                R.drawable.ic_rotate,
+                modifier = Modifier.graphicsLayer {
+                    rotationZ = finalAngle - turn * (1f - entrance.value)
+                },
+            )
+            Text(
+                stringResource(
+                    if (target == PlayerOrientation.LANDSCAPE) R.string.rotate_to_landscape
+                    else R.string.rotate_to_portrait,
+                ),
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
     }
 }
 

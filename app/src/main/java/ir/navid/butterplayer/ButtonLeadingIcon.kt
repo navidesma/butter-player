@@ -11,11 +11,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 
 @Composable
-internal fun ButtonLeadingIcon(@DrawableRes icon: Int) {
+internal fun ButtonLeadingIcon(@DrawableRes icon: Int, modifier: Modifier = Modifier) {
     Icon(
         painter = painterResource(icon),
         contentDescription = null,
-        modifier = Modifier.size(ButtonDefaults.IconSize),
+        modifier = modifier.size(ButtonDefaults.IconSize),
     )
     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
 }

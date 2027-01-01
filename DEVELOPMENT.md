@@ -95,6 +95,8 @@ Limits of this approach, from the same official documentation:
 
 ## Validation notes
 
+The animated rotation suggestion was exercised over bright AVC footage on disposable Android 16 phone and Pixel Tablet emulators, including opposing edges, a tap to rotate in both directions, timeout without repetition, and animator duration scales 1 and 0. The tablet round trip used system auto-rotate off so the emulator's own display rotation did not interfere with the injected sensor readings. Physical-device verification was waived for this UI change.
+
 The device results below predate the Butter Player package and signing change.
 
 ### Android 10 compatibility (Milestone 1)
